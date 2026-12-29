@@ -25,16 +25,15 @@ A program in `target/quick` and an image in `image/`, as [building.md](building.
 
 Tests with web pages also need Chromium or Chrome. The fonts are for the tests of Korean letters and of emoji: letters that the image lacks come from the computer, and other fonts put them together differently.
 
-A computer has one device ([usage.md](usage.md#one-device-per-computer)), and that holds for tests too. They run one after the other. In a development build, a device that a script starts waits until no other one runs, so two scripts at the same time take turns instead of failing. In a container they need the `/dev/full` of the computer (`docker run -v /dev/full:/dev/full`).
-
-The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds for tests as well. The apps in `tests/` are debuggable, so scripts can use them. A released app can be opened by a script, watched and measured, but not touched.
+Each test has a data folder of its own, so they can run beside each other. Some of them look at the clock, and those are more reliable alone.
 
 ## Correctness
 
 | Script | What it checks |
 |---|---|
 | `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages, and an image that knows only English and Indonesian; `WEB=0` leaves those two out |
-| `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces and from Docker, two tabs of a browser, and the Windows program under Wine if it is there |
+| `python3 tests/many.py FOLDER APP.apk` | many devices at once: the claim of a folder, the command, the page and who may use it, the MCP server, templates, snapshots, and a device that falls over. FOLDER has `manydroid`, `tinydroid` and `image`. It runs on Linux and Windows, and with `WINE=wine` on Linux for the Windows programs |
+| `tests/one.sh` | two tabs of the version for browsers |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/split.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/link.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |

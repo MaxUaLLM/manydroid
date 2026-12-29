@@ -1,0 +1,36 @@
+# Builds the packages, and tries them with real devices on Linux and on Windows
+name: test
+on: { push: { branches: [manydroid] }, pull_request: , workflow_dispatch: }
+permissions: { contents: read }
+concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "quick-${{ hashFiles('Cargo.lock') }}-" }
+      - run: python3 tests/lang.py
+      - run: PROFILE=quick bash tools/package.sh out linux windows
+      - run: cargo test --profile quick -p manydroid -p tinydroid -p tinydroid-core
+      - uses: actions/upload-artifact@v4
+        with: { name: manydroid-linux-x86_64, path: out/manydroid-linux-x86_64.tar.xz, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: manydroid-windows-x86_64, path: out/manydroid-windows-x86_64.zip, compression-level: 0 }
+  devices:
+    needs: build
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-24.04, name: manydroid-linux-x86_64 }, { os: windows-2022, name: manydroid-windows-x86_64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.name }}" }
+      - run: if [ -f ${{ matrix.name }}.zip ]; then unzip -q ${{ matrix.name }}.zip; else tar -xJf ${{ matrix.name }}.tar.xz; fi
+      - run: curl -fsSL --retry 3 -o app.apk https://f-droid.org/repo/org.billthefarmer.editor_198.apk || curl -fsSL -o app.apk https://f-droid.org/archive/org.billthefarmer.editor_198.apk
+      - run: python -I tests/many.py ${{ matrix.name }} app.apk
+        env: { PYTHONUTF8: 1 }

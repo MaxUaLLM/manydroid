@@ -11,7 +11,7 @@
 - [Game mode and graphics](#game-mode-and-graphics)
 - [Web pages in apps](#web-pages-in-apps)
 - [Files, disk and memory](#files-disk-and-memory)
-- [One device per computer](#one-device-per-computer)
+- [Many devices](#many-devices)
 - [What Tinydroid does not do, and why](#what-tinydroid-does-not-do-and-why)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Measurements](#measurements)
@@ -82,7 +82,7 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 | Files | `push`, `pull`, `run-as` for debuggable apps |
 | Packages | `install`, `install-multiple`, `uninstall`, `pm`, `cmd package` |
 | Tests | `am instrument`, if the test is signed with the same key as the app |
-| Input and views | `input`, `monkey`, `uiautomator dump`, `UiAutomation`, for debuggable apps |
+| Input and views | `input`, `monkey`, `uiautomator dump`, `UiAutomation`, for every app |
 | Ports | `forward` and `reverse`. As in the official emulator, an app reaches the computer as `10.0.2.2`, and a name server that runs on the computer itself as `10.0.2.3` |
 | Looking | `logcat`, `dumpsys`, `screencap`, `settings`, `wm`, `top`, and about a hundred Unix commands |
 
@@ -119,7 +119,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--proxy URL` | reach the network through an HTTP proxy |
 | `--sim CC` | a SIM card from this country, such as `id`, to try an app with it; otherwise there is none |
 | `--data FOLDER`, `--sys FOLDER` | another place for apps and data, or for the system image |
-| `--script "..."` | without a window: wait, take pictures, measure, and use an app under development; `--help` lists the commands |
+| `--script "..."` | without a window: wait, take pictures, measure, and use an app; `--help` lists the commands |
 | `--log 2..7` | the least important message in the log: 2 is everything, 7 almost nothing |
 | `--check [FILE]` | only on Windows: try all parts, see [below](#when-something-goes-wrong) |
 
@@ -183,30 +183,23 @@ Caches of apps stay in memory and are not written to the disk. Everything else i
 
 An app that needs more than its budget of memory gets it. It is only asked to give back caches, as on a phone that is short of memory.
 
-## One device per computer
+## Many devices
 
-A computer runs one Tinydroid at a time, whichever user starts it, from whichever folder, and whatever the program is called.
+Each device has a folder of its own, and that is all that keeps devices apart. Start as many as the computer can hold. [manager.md](manager.md) describes the program that makes, starts and controls them together; this is what the program `tinydroid` itself does:
 
-- On Windows a second start brings the open window to the front and hands it the APK or address that you wanted to open. If another version is open, it asks whether to close that one.
-- On Linux a second start prints that Tinydroid is already running on this computer, and ends with code 3.
-- In a browser a second tab waits until the first one is closed.
-- In a container Tinydroid starts only if it can tell that it is the only one on the computer. With Docker, `-v /dev/full:/dev/full` makes that possible: a file that all containers share says whether another one runs.
-
-This is part of the source code. There is no option, variable or file for it, because Tinydroid is meant for trying and developing apps, not for running many phones at once.
-
-To run the tests of an app on many devices at the same time, use the official emulator or a test lab.
+- `--data FOLDER` says which folder a device uses. Two devices cannot have the same folder at the same time, because they would write over each other's databases. The second one says so and ends with code 3.
+- Without `--data`, a second start takes `storage-2`, the next one `storage-3`, and so on.
+- If the port for `--serve` or `--adb` is in use, the next free one is taken and printed.
+- On Windows, opening an APK while a device is open gives it to that device.
+- In a browser there is one device: a second tab waits until the first one is closed.
 
 ## What Tinydroid does not do, and why
 
-These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUTING.md#what-is-not-accepted) says what that means for changes.
-
 **No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. Many apps get along with that. Those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
-
-**No automation of released apps.** A person at the window can do anything. A program can tap, type, and read the views of an app only while the app is debuggable, which is what Android Studio builds while you work on it, and what released apps are not. Our own home screen and settings are open to it as well. This holds for `adb`, for scripts, and for other apps. Pictures of the screen are not covered: `screencap` takes one of any app, as the button of your keyboard does. And what comes in through the window, or through the page of `--serve`, counts as a person; a program that moves the mouse cannot be told from one. Automating the apps of others is what bots do, and Tinydroid shall not be a tool for that. If you test your own app, use its debug build.
 
 **No root.** The shell has the rights that the shell of a phone has. `run-as` opens the data of debuggable apps.
 
-**No disguise.** The device says that it is Tinydroid. It does not take the name of another phone, does not claim that a store has installed an app, and reports no check as passed that it has not made. Apps that insist on a certified phone, as many banking apps and some games do, refuse to run. That is their decision, and we do not work around it.
+**No disguise.** The device says that it is Tinydroid. It does not take the name of another phone, does not claim that a store has installed an app, and reports no check as passed that it has not made. Apps that insist on a certified phone, as many banking apps and some games do, refuse to run. That is their decision, and Manydroid does not work around it.
 
 ## When something goes wrong
 

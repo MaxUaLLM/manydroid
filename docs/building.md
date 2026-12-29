@@ -45,7 +45,7 @@ The cargo feature `trace` is on by default. It contains what only tests need: `-
 
     cargo build --release -p tinydroid --no-default-features
 
-`--script` is in both, because the check of the Windows package needs it; so are some variables that change speed and memory. The rules are the same in both: one device per computer, and only apps under development can be automated.
+`--script` is in both, because the check of the Windows package needs it; so are some variables that change speed and memory. 
 
 Whoever works on the code should check once that this still compiles.
 

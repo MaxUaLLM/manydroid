@@ -1,101 +1,104 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="Tinydroid: an entire Android emulator in 50 MB of RAM" width="100%">
-</p>
+<img src="docs/images/wall-light.png" alt="Eleven devices in the browser: two games of 2048 selected and controlled together, a text editor, a notes app, a file manager, a tablet, and two that are off">
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-free%20for%20personal%20use-2747FF" alt="License: free for personal use"></a>
-  <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20browser-2747FF" alt="Runs on Windows, Linux and in the browser">
-  <img src="https://img.shields.io/badge/Android-11%20(API%2030)-2747FF" alt="Android 11, API 30">
-</p>
+# Manydroid
 
-> [!WARNING]
-> Tinydroid is not affiliated with any token, coin or crypto community. If anyone uses the name Tinydroid for one, it is not us. That includes the token on Solana.
+Many small Androids on one computer, side by side, in a browser tab. No virtual machines and nothing to switch on in the BIOS. An empty device takes about 5 MB of memory and starts before you have let go of the mouse.
 
-**The same app on the same Android™ 11: 2,962 MB of RAM in Android Studio's emulator, 6 MB in Tinydroid.**
+It is a fork of [Tinydroid](https://github.com/zhinea/tinydroid), which runs Android apps the way Wine runs Windows programs. Tinydroid does that for one device and leaves released apps to human fingers. Manydroid takes both limits away and adds what you need once there is more than one phone on the shelf.
 
-Tinydroid runs Android apps without running a phone. There is no emulated computer, no kernel to boot and nothing to switch on in the BIOS. Start it, drag an APK into the window, and use the app.
+[Read this in Russian](README.ru.md)
 
-So it is not an emulator. It is a compatibility layer, like [Wine](https://www.winehq.org), but for Android apps.
+## What you get
 
-| [Markor](https://f-droid.org/packages/net.gsantner.markor/) open on Android 11 | Android Studio's emulator | Tinydroid |
-|---|---|---|
-| Memory | 2,962 MB | 6 MB |
-| On the disk | 3.2 GB | 120 MB |
-| Virtualization | needed to be fast | not needed |
+**A shelf of phones.** Make fifty devices at once, from nothing or from a template with your apps already in it. Each has its own apps, data, screen size, language and proxy. The strip of tape on a phone is yellow while it runs, white when it is off and red if it fell over.
 
-An app that somebody is using takes more than one that waits: 25 MB on average over 84 open-source apps, Android included. [How this was measured](docs/usage.md#measurements)
+**One hand for all of them.** Select a few, turn on "Control together", and a tap or swipe on one happens on every one.
 
-It is experimental. Most of the open-source apps we tried work, some do not: see [what works](#what-works).
+**A way back.** Take a snapshot before you try something and restore it afterwards. Clone a device with everything in it.
 
-**Tinydroid must not be used for botting, mass account creation, cheating or any other kind of abuse.** That is why it runs [one device per computer](#one-device-per-computer), and no setting changes that.
+**adb without exceptions.** Every device has its own port. `input`, `uiautomator dump` and `monkey` work in every app, not only in debuggable ones.
 
-## Get it
+**One MCP server for the whole shelf.** An agent can create devices, install apps, read the screen as text, tap by label, type, and look at pictures when text is not enough.
 
-Tinydroid is free for personal use. Business use needs a [paid license](#license).
+## Install
 
-**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
+You need 64-bit Linux with glibc 2.35 or newer, or Windows 10 (1803) or newer. On Linux, with Rust, Clang and lld installed:
 
-**Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then
+```sh
+git clone https://github.com/MaxUaLLM/manydroid
+cd manydroid
+tools/package.sh out
+```
 
-    ./tinydroid --serve 8080 --net
+That fetches the Android image from Tinydroid's release (36 MB), builds the programs and leaves `out/manydroid-linux-x86_64`, ready to run. `tools/package.sh out windows` builds the Windows version, also on Linux. [How to build it](docs/manager.md#building)
 
-and open http://localhost:8080.
+Then start `manydroid`. The page opens at http://localhost:9100.
 
-**Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
+## From a terminal
 
-Once a day the packages report how well Tinydroid ran, which apps crashed, and what kind of computer it runs on. The home screen says so before anything is sent. [What is sent, and how to turn it off](docs/privacy.md)
+```sh
+manydroid new 10 --name test size=720x1280
+manydroid start all
+manydroid install app.apk --to all
+manydroid open 'test-*' org.example.app
+manydroid shell test-1,test-2 "dumpsys battery"
 
-## For app developers
+manydroid template test-1 ready        # keep it with everything in it
+manydroid new 40 --from ready
+```
 
-    adb connect localhost:5555
-    adb install app-debug.apk
-    adb logcat
+Or with plain adb, on the port that the page and `manydroid list` show:
 
-Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
+```sh
+adb connect localhost:5701
+adb -s localhost:5701 shell input tap 360 640
+```
 
-## How it fits into 50 MB
+## For an agent
 
-Emulators run a whole phone: a kernel, its drivers, some hundred processes. Tinydroid leaves the phone away and keeps what apps see of it.
+```sh
+claude mcp add manydroid -- /path/to/manydroid mcp
+```
 
-- **One process.** The framework of AOSP 11 runs on an own virtual machine for DEX code with a JIT, next to the app.
-- **ARM64 libraries** are translated to x86-64 while they run. There is no guest kernel: their system calls are answered by Tinydroid.
-- **System services**, windows, text, OpenGL ES and video decoders are written anew in Rust and Java, and take memory only when an app uses them.
-- **Memory that nobody touches** is packed after a moment and unpacked when it is needed again.
+Other clients take the same command, or `http://localhost:9100/mcp` while the page is open:
 
-The details are in [an architecture document](docs/architecture.md).
+```json
+{ "mcpServers": { "manydroid": { "command": "/path/to/manydroid", "args": ["mcp"] } } }
+```
 
-## One device per computer
+`read_screen` answers with lines such as `(384, 78) TextView "Edit" [tap]`, so a small local model without eyes can work with ordinary apps. Games draw everything themselves; for those there is `screenshot`. [All tools](docs/manager.md#tools-for-agents)
 
-Tinydroid is made for trying and developing apps, so it cannot be used to run a farm of phones. This is part of the source code, not a setting:
+## How much it takes
 
-- A computer runs one Tinydroid. Starting it again shows the window that is already open.
-- `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
-- It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
+Measured on Linux with a quick build, as resident memory:
 
-## What works
+| | |
+|---|---|
+| 20 devices on the home screen | 102 MB together |
+| Starting those 20 | 0.2 s |
+| A text editor or a notes app | 9 to 13 MB each |
+| 2048, which draws with OpenGL | 60 to 76 MB each |
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound, files, the clipboard, split APKs, and the network.
+Heavy games want far more, and the processor gives out before the memory does.
 
-368 free apps from F-Droid were tried with it: 169 do what they are for, 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The list](docs/apps.md)
+## What does not work
 
-Not there: camera, Bluetooth, Google Play and everything that needs it, 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+- It is Android 11, and it will stay that. No camera, no Bluetooth, no 32-bit libraries.
+- There are no Google services. Apps that insist on them, or on a certified phone, do not start. That includes many banking apps and games with strong protection. Manydroid says what it is and does not pretend to be another phone.
+- A proxy has to be an HTTP proxy. Datagrams (QUIC, voice calls) cannot go through one, so with a proxy they go nowhere instead of around it. Web pages inside apps cannot log in to a proxy that wants a password.
+- `run-as` opens the data of debuggable apps only. The files of all apps are on your disk anyway, in the folder of the device.
+- The Windows version is young. If something breaks there, [say so](https://github.com/MaxUaLLM/manydroid/issues).
 
-## Contributing
+What Tinydroid can and cannot do holds here as well: [its list of 368 apps](docs/apps.md), [its limitations](docs/usage.md#limitations).
 
-An app that does not work is the most useful report there is: its name, where to get it, and the log. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. Tinydroid speaks English, Indonesian and Simplified Chinese so far, and [another language is one text file](CONTRIBUTING.md#translating). [Documentation](docs/)
+## Whose work this is
 
-## Support
+The hard part, an Android runtime in 50 MB, is the work of [the Tinydroid authors](https://github.com/zhinea/tinydroid). They limited it to one device and to apps under development on purpose, and they have nothing to do with this fork: please do not send them its bugs. If Manydroid is useful to you, [sponsor them](https://github.com/sponsors/zhinea).
 
-If you want to support the development of Tinydroid, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
-
-A report about an app that fails, or a repair, helps just as much.
+Several devices are for testing, for keeping accounts of your own apart, for research and for play. What you do with them is between you and the services you use; many ban accounts for automation.
 
 ## License
 
-Tinydroid is free for personal and other noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+[PolyForm Noncommercial 1.0.0](LICENSE), the license of Tinydroid. Personal, educational and other noncommercial use is free. For business use you need a license from the Tinydroid authors, whose address is in [NOTICE](NOTICE) together with the licenses of everything else in here.
 
-**Business use needs a paid license.** Write to [fadla@biome.id](mailto:fadla@biome.id).
-
-Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
-
-Android is a trademark of Google LLC. Tinydroid is an independent project and has no connection with Google.
+Android is a trademark of Google LLC. This project has no connection with Google.

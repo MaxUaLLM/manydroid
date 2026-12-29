@@ -373,21 +373,13 @@ The protocol of adb, the shell and its hundred or so commands are in `core/src/a
 
 It is the shell of a phone that somebody has bought: no root, and `run-as` only for debuggable apps.
 
-## What is fixed in the source
+## Several devices
 
-Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
-
-- One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
-- What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
-- Keys that stand for fingers (`core/src/keymap.rs`) do so for the keyboard of whoever sits at the window. One press is one finger, and nothing there repeats or waits. What a program sends does not come through there.
-- No root, and no data of other apps through adb, unless they are debuggable.
-- The device says what it is. It does not take the name of another phone, it does not claim that a store installed an app, and it reports no check as passed that was not made.
-
-[CONTRIBUTING.md](../CONTRIBUTING.md) says why changes to these are not accepted.
-
-### What an app can reach
-
-Everything that an app opens goes through the file layer of the device. It sees `/system`, its own data, the shared storage, and the folder given with `--share`. It does not see other files of the computer or the keys of other apps. ARM64 code runs in the same process as the device, however, and Tinydroid makes no promise against code that attacks it on purpose. Do not open an app here that you would not open on your computer.
+- A device claims its folder with a lock on `.lock` in it (`host/src/one.rs`), and hands the claim on to the next process when it goes over to another app. On Windows a mutex named after the folder belongs to it as well.
+- What a program does to an app (taps, keys, text, reading its views) goes through `core/src/robot.rs`. It works in every app, as soon as the device has started.
+- There is no root, and adb sees the private data of debuggable apps only. On the computer, all of it lies in the folder of the device.
+- The device says what it is. It does not take the name of another phone, does not claim that a store installed an app, and reports no check as passed that was not made.
+- The program `manydroid` (`manager/`) starts devices as processes and speaks adb to them. It keeps no state of its own beside their folders. [manager.md](manager.md) says how to use it.
 
 ## In a browser
 
