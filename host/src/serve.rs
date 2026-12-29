@@ -26,8 +26,16 @@ pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there
 struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
+/// This port, or the next free one, in steps of so many, if another device has it
+pub fn listen(port: u16, step: u16) -> std::io::Result<TcpListener> {
+    let mut p = port;
+    for _ in 0..500 {
+        match TcpListener::bind((Ipv4Addr::LOCALHOST, p)) { Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => match p.checked_add(step) { Some(n) => p = n, None => return Err(e) }, r => return r }
+    }
+    Err(std::io::ErrorKind::AddrInUse.into())
+}
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
-fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
+pub fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
     fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
@@ -100,7 +108,7 @@ impl Gift {
     }
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = listen(port, 1).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
     pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
@@ -113,6 +121,7 @@ impl Serve {
     }
     pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
     /// Does somebody want to hear it? Browsers make no sound before the first click.
+    pub fn port(&self) -> u16 { self.l.local_addr().map_or(0, |a| a.port()) }
     pub fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
     /// 48 kHz stereo. Pictures start with their width, sound starts with 0.
     pub fn hear(&mut self, pcm: &[i16]) {

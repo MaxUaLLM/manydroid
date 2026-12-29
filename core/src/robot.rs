@@ -1,26 +1,14 @@
-//! May a program use the app in front? A person at the window always may, and is never asked. A program (a script, a shell, a test) taps, types and
-//! reads what is on the screen only while an app under development is in front (android:debuggable, which released apps do not have), or a page of
-//! Tinydroid itself. Everything that acts for a program comes through here, and there is no option that changes the answer. There is one app in a
-//! process: a question of the system that lies above an app (a permission, an installation, a choice of files) belongs to it.
+//! What a program does to the app in front: a script, a shell, a test or an agent taps, types and reads what is on the screen, in every app, as a person at the window does. It only has to wait
+//! until there is an app.
 use crate::dex::{rd16, rd32};
 use crate::machine::Machine;
 use crate::vm::Vm;
 
-/// Our own home screen, which has the settings, too: this name in this place, and nothing else that could be there
-const HOME: (&str, &str) = ("id.tinydroid.home", "/system/app/home.apk");
-/// Called once, when it is known which app this process is for: its name and its file.
-pub fn begin(vm: &mut Vm, pkg: &str, apk: &str) { vm.ext.fw.robot = may(vm, pkg, apk); }
-/// Is it an app under development that is in front?
-pub fn own(vm: &Vm) -> bool { vm.ext.fw.robot && vm.ext.fw.pkg != HOME.0 }
-/// May a program use this app, which may not be the one in front?
-pub fn may(vm: &mut Vm, pkg: &str, apk: &str) -> bool { (pkg, apk) == HOME || debuggable(vm, apk) }
-pub fn why(pkg: &str) -> String { format!("{pkg} is not debuggable. Tinydroid automates only apps under development.") }
-/// Why not, in one line; None if it may
-pub fn refused(vm: &Vm) -> Option<String> {
-    let f = &vm.ext.fw;
-    if f.robot { None } else if f.pkg.is_empty() { Some("the device is still starting".into()) } else { Some(why(&f.pkg)) }
-}
-/// The hands of a program: whoever has them was asked.
+/// Called once, when it is known which app this process is for.
+pub fn begin(vm: &mut Vm) { vm.ext.fw.robot = true; }
+/// Why not yet, in one line; None if it may
+pub fn refused(vm: &Vm) -> Option<String> { (!vm.ext.fw.robot).then(|| "the device is still starting".into()) }
+/// The hands of a program
 pub struct Robot<'a>(&'a mut Machine);
 impl Machine { pub fn robot(&mut self) -> Result<Robot<'_>, String> { match refused(&self.vm) { None => Ok(Robot(self)), Some(e) => Err(e) } } }
 impl Robot<'_> {

@@ -494,7 +494,7 @@ pub fn handed_over() { unsafe { for s in KEPT.drain(..) { sock::close(s); } } }
 /// Start this program again with other arguments. Windows cannot replace a process, so this one waits for the next.
 pub fn again(args: &[String]) -> ! {
     use std::os::windows::io::IntoRawHandle;
-    match std::env::current_exe().and_then(|p| std::process::Command::new(p).args(args).spawn()) {
+    match std::env::current_exe().and_then(|p| std::process::Command::new(p).args(crate::one::pick()).args(args).spawn()) {
         Ok(c) => unsafe { let h = c.into_raw_handle() as H; one::give(h); one::let_go(); handed_over(); mem::give_all(); WaitForSingleObject(h, u32::MAX); let mut c = 1; GetExitCodeProcess(h, &mut c); TerminateProcess(GetCurrentProcess(), c); loop {} },
         Err(e) => { eprintln!("cannot start again: {e}"); std::process::exit(1) }
     }

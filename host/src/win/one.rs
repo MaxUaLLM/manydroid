@@ -1,11 +1,10 @@
-//! The claim of the device (crate::one) on Windows: a mutex under a name that all sessions and users of the computer see. It belongs to one thread, and Windows takes it back when that
+//! The claim of a device (crate::one) on Windows: a mutex under a name that all sessions and users of the computer see, one for each data folder. It belongs to one thread, and Windows takes it back when that
 //! thread ends, however it ends. A process cannot replace itself here: the next app gets one of its own, and the one before goes a little later. So the one before names the next one, by an
 //! event with its number, and gives it handles to both. From then on the name is there whatever becomes of either of them. Who finds it there and has not been named gets nothing; who has
 //! been named waits until the mutex is free. What the command line says about any of this proves nothing.
-//! There are boxes that give each program names of its own, to run several copies of one that allows only one. But the files of Windows they let it read where these are, so the device has a
-//! lock on one of them as well (`FILE`).
+//! There are boxes that give each program names of its own, so the device has a lock on a file in its folder as well (`FILE`).
 use super::api::*;
-use super::window::{ask, aware, say, CLASS};
+use super::window::{ask, aware, class, say};
 use crate::one::{Claim, TAKEN};
 use std::sync::atomic::*;
 use std::time::{Duration, Instant};
@@ -18,7 +17,6 @@ extern "system" {
     fn CreateEventExW(a: *const Rights, n: *const u16, flags: u32, access: u32) -> H;
     fn OpenEventW(access: u32, inherit: i32, n: *const u16) -> H;
     fn QueryFullProcessImageNameW(p: H, how: u32, b: *mut u16, n: *mut u32) -> i32;
-    fn GetSystemDirectoryW(b: *mut u16, n: u32) -> u32;
     fn LockFileEx(h: H, how: u32, zero: u32, lo: u32, hi: u32, o: *mut Overlapped) -> i32;
 }
 #[link(name = "user32")]
@@ -29,13 +27,25 @@ const USE: u32 = 0x10_0001;
 /// Whoever it is, or a start by another user could not tell what it finds. (A security descriptor in one piece: at 20 a list of 28 bytes, with a line of 20 that grants USE to S-1-1-0)
 static LIST: [u32; 12] = [0x8004_0001, 0, 0, 0, 20, 0x1c_0002, 1, 0x14_0000, USE, 0x0101, 0x0100_0000, 0];
 const ALL: Rights = Rights { size: std::mem::size_of::<Rights>() as u32, list: &LIST as *const _ as *const u32, inherit: 0 };
-/// The same for ever, whatever this program is called by then: versions with another name would run beside this one
-const NAME: &[u8] = b"Global\\Tinydroid";
+const NAME: &[u8] = b"Global\\Manydroid";
+/// The folder of this device, and a number made out of it (FNV-1a), which is a part of all names
+static FOLDER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static MARK: AtomicU64 = AtomicU64::new(0);
+pub fn at_folder(data: &str) {
+    let d = std::path::absolute(data).map_or(data.into(), |p| p.to_string_lossy().into_owned());
+    // (Windows does not tell capital letters from small ones)
+    MARK.store(d.trim_end_matches(['\\', '/']).to_lowercase().replace('/', "\\").bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)), Ordering::Relaxed);
+    *FOLDER.lock().unwrap() = d;
+}
+pub fn mark() -> u64 { MARK.load(Ordering::Relaxed) }
 /// That of the mutex, or of the event for a process. (Without the heap: a program that breaks starts the next one, too.)
-fn name(of: Option<u32>) -> [u16; 32] {
-    let mut b = [0u16; 32];
+fn name(of: Option<u32>) -> [u16; 64] {
+    let mut b = [0u16; 64];
     for (to, c) in b.iter_mut().zip(NAME) { *to = *c as u16; }
-    if let Some(p) = of { b[NAME.len()] = 32; for k in 0..8 { b[NAME.len() + 1 + k] = b"0123456789abcdef"[(p >> (28 - 4 * k) & 15) as usize] as u16; } }
+    let (hex, m, n) = (b"0123456789abcdef", mark(), NAME.len());
+    b[n] = b'-' as u16;
+    for k in 0..16 { b[n + 1 + k] = hex[(m >> (60 - 4 * k) & 15) as usize] as u16; }
+    if let Some(p) = of { b[n + 17] = 32; for k in 0..8 { b[n + 18 + k] = hex[(p >> (28 - 4 * k) & 15) as usize] as u16; } }
     b
 }
 /// The handle to the mutex that stays open in this process
@@ -44,7 +54,7 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 unsafe fn open() -> (H, bool) { let h = CreateMutexExW(&ALL, name(None).as_ptr(), 1, USE); (h, h != 0 && GetLastError() != 183) }
 /// Wait for it. 0x80: whoever had it has died with it
 unsafe fn get(h: H, ms: u32) -> bool { matches!(WaitForSingleObject(h, ms), 0 | 0x80) }
-/// A file that every Windows has and that programs open all the time, for its icons; and its number. What is locked is a byte far behind its end, where nobody ever looks. The lock belongs to the
+/// The file `.lock` in the folder, and its number. What is locked is a byte far behind its end, where nobody ever looks. The lock belongs to the
 /// process, whoever else gets the handle, and goes with it. 0: it is not open
 static FILE: AtomicIsize = AtomicIsize::new(0);
 static WHICH: AtomicU64 = AtomicU64::new(0);
@@ -52,11 +62,9 @@ unsafe fn number(h: H) -> u64 { super::fs::info(h).map_or(0, |i| (i.ihi as u64) 
 /// Get that lock, for `ms` at most: Windows takes it back from a process that has died, but not in the same moment as the mutex. False: somebody else has it. If something else is in the way, as a
 /// scanner for viruses may be, the mutex has to do.
 unsafe fn lock(ms: u128) -> bool {
-    // (not where a variable says: that could be anywhere)
-    let mut p = [0u16; 300];
-    let n = GetSystemDirectoryW(p.as_mut_ptr(), 260).min(260) as usize;
-    for (to, c) in p[n..].iter_mut().zip("\\shell32.dll".encode_utf16()) { *to = c; }
-    let f = CreateFileW(p.as_ptr(), 0x8000_0000, 7, 0, 3, 0, 0);
+    let d = FOLDER.lock().unwrap().clone();
+    let _ = std::fs::create_dir_all(&d);
+    let f = CreateFileW(wide(&format!("{d}\\.lock")).as_ptr(), 0xc000_0000, 7, 0, 4, 0, 0);
     if f == BAD { return true; }
     let t = Instant::now();
     loop {
@@ -145,17 +153,17 @@ pub fn tell(kind: usize, s: &str) -> bool {
     let (c, mut w) = (Copied { kind, n: s.len() as u32, p: s.as_ptr() }, 0);
     loop {
         // (one that is about to go may stand beside the next one)
-        w = unsafe { FindWindowExW(0, w, wide(CLASS).as_ptr(), std::ptr::null()) };
+        w = unsafe { FindWindowExW(0, w, wide(&class()).as_ptr(), std::ptr::null()) };
         if w == 0 { return false; }
         let mut r = 0;
         unsafe { if SendMessageTimeoutW(w, 0x4a, 0, &c as *const Copied as isize, 2, 3000, &mut r) != 0 && r == 1 { front(w); return true; } }
     }
 }
-/// The window of another device, its process, and whether one can see it already
+/// The window of another process with this folder, its process, and whether one can see it already
 unsafe fn find() -> Option<(H, u32, bool)> {
     let (mut w, mut hidden) = (0, None);
     loop {
-        w = FindWindowExW(0, w, wide(CLASS).as_ptr(), std::ptr::null());
+        w = FindWindowExW(0, w, wide(&class()).as_ptr(), std::ptr::null());
         if w == 0 { return hidden; }
         let mut p = 0;
         GetWindowThreadProcessId(w, &mut p);
@@ -182,7 +190,7 @@ pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
                 if SendMessageTimeoutW(w, WELL, 0, 0, 2, 3000, &mut v) == 0 {
                     match GetLastError() {
                         // Windows lets nobody talk to a program with more rights
-                        5 => { say(&[tr!("Tinydroid is already running on this computer, as administrator. A computer can only run one.")]); return Some(TAKEN); }
+                        5 => { say(&["Another device has this folder open, as administrator."]); return Some(TAKEN); }
                         // no answer in time
                         0 | 1460 => {
                             if ask(&[tr!("The Tinydroid that was opened before is stuck."), tr!("End it and start again?")], 0x34) != 6 { return Some(TAKEN); }
@@ -210,7 +218,7 @@ pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
             // it starts just now, which takes long where a scanner for viruses reads all of it first
             Some(_) if late < 90 => {}
             None if late < 5 => {}
-            _ => { say(&[tr!("Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.")]); return Some(TAKEN); }
+            _ => { say(&["Another device has this folder open: without a window, for another user or in a sandbox."]); return Some(TAKEN); }
         }
         std::thread::sleep(Duration::from_millis(50));
     }

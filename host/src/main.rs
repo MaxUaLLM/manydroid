@@ -194,7 +194,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .zip) is installed for good, a folder with base.apk and its parts is used where it is
   --net            let apps use the network of this computer
-  --proxy URL      reach it through an HTTP proxy
+  --proxy URL      reach it through an HTTP proxy, http://user:password@host:port; what cannot go through it (datagrams) goes nowhere
   --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
   --share DIR      a folder of this computer that apps see as /sdcard/Computer
   --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
@@ -212,7 +212,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --size WxH --dpi N --locale id-ID --565
   --sys DIR --data DIR     system image and storage
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
-                   What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
+                   What touches or reads an app (tap, swipe, key, text ...) works for every app
   --log 2..7       least important message to print";
 struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
@@ -286,7 +286,7 @@ fn main() {
             "--prop" => { let (k, x) = v.split_once('=').unwrap_or((&v, "")); if !k.starts_with("debug.") && !k.starts_with("log.") { eprintln!("--prop sets debug.* and log.*, and nothing else"); std::process::exit(2); } o.cfg.props.push((k.into(), x.into())); }
             "--serve" => o.serve = Some(v.parse().unwrap()),
             "--fds" => o.fds = Some(v),
-            "--proxy" => o.proxy = Some(v),
+            "--proxy" => { if net::proxy(&v).is_none() { eprintln!("--proxy http://user:password@host:port"); std::process::exit(2); } o.proxy = Some(v) }
             "--565" => { o.cfg.rgb565 = true; i -= 1; }
             "--gl" => if !tinydroid_core::gl::host::way(&v) { eprintln!("--gl gpu|cpu|auto"); std::process::exit(2); }
             "--stats" if cfg!(feature = "trace") => { o.stats = true; i -= 1; }
@@ -301,7 +301,8 @@ fn main() {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let home = [exe.clone(), exe.join("../.."), ".".into()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or(exe);
     let at = |p: &str| home.join(p).to_string_lossy().into_owned();
-    if o.data.is_empty() { o.data = at("storage"); }
+    let free = o.data.is_empty();
+    if free { o.data = at("storage"); }
     #[cfg(windows)]
     {
         tinydroid_core::lang::speak(&language(&o));
@@ -325,7 +326,9 @@ fn main() {
         std::process::exit(2);
     }
     if o.sys.is_empty() { o.sys = at("image"); }
-    one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
+    #[cfg(windows)]
+    if o.window { settle(&mut o); }
+    one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"), free);
     let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };
     if let Some((_, Err(e))) = &mended {
         // in English where it goes to a terminal or a log
@@ -420,10 +423,12 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         if o.age == 0. { let _ = std::fs::write(&set, l.iter().map(|l| format!("{l}\0")).collect::<String>()); }
         for (k, v) in l.iter().filter_map(|l| l.split_once('=')) { o.cfg.props.push((k.into(), v.into())); }
     }
-    web::home(&o.data, o.cfg.locale.split(',').next().unwrap_or(""), if o.cfg.net { o.proxy.as_deref() } else { Some("") });
+    // (browsers take no password for a proxy in this way: a proxy that wants one turns pages in apps away)
+    let bare = o.proxy.as_deref().and_then(net::proxy).map(|p| format!("http://{}:{}", p.0, p.1));
+    web::home(&o.data, o.cfg.locale.split(',').next().unwrap_or(""), if o.cfg.net { bare.as_deref() } else { Some("") });
     let t0 = std::time::Instant::now() - std::time::Duration::from_secs_f64(o.age);
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));
-    let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
+    let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { let w = serve::Serve::new(p)?; println!("http://localhost:{}/", w.port()); w } }), None => None };
     let page = page.map(|mut w| { w.data = o.data.clone(); std::rc::Rc::new(std::cell::RefCell::new(w)) });
     let view = match &page { Some(w) => View::Page(w.clone(), (o.cfg.w, o.cfg.h)), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
     let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
@@ -480,7 +485,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     stress(&mut m, &o.data);
     // adb: connections go through the change to another app
     let kept = o.afds.as_deref().and_then(|k| adb::Adb::resume(k, &mut m));
-    let mut adb: Option<adb::Adb> = kept.or_else(|| { let p = o.adb?; match adb::Adb::new(p, &mut m) { Ok(a) => { if o.age == 0. { adb::Adb::hello(p); } Some(a) } Err(e) => { eprintln!("{e}"); None } } });
+    let mut adb: Option<adb::Adb> = kept.or_else(|| { let p = o.adb?; match adb::Adb::new(p, &mut m) { Ok(a) => { if o.age == 0. { adb::Adb::hello(a.port()); eprintln!("adb connect localhost:{}", a.port()); } Some(a) } Err(e) => { eprintln!("{e}"); None } } });
     m.open(&guest)?;
     let cmds: Vec<String> = o.script.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).flat_map(roam::parts).collect();
     let at = std::cell::Cell::new(0usize);
@@ -866,19 +871,24 @@ fn sharp(o: &Opt, data: &str) -> Option<(i32, i32, i32)> {
     let slow = slow("heavy").into_iter().chain(os::battery().and_then(|_| slow("heavy-battery"))).min();
     match slow { Some(n) if most.0 >= n => os::window::less(n), _ => Some(most) }
 }
-/// Before anything is read: which folder, and which size?
+/// Which folder? Before the claim, which is for a folder.
 #[cfg(windows)]
-fn window_first(o: &mut Opt) -> Result<(), String> {
+fn settle(o: &mut Opt) {
     use os::window as w;
-    w::aware();
-    w::inherit(o.from);
     // whoever hands its window over has chosen the folder already: an app must not look for itself in another one
-    let same = if o.from != 0 { std::env::var("TINYDROID_DATA").ok().filter(|d| std::path::Path::new(d).is_dir()) } else { None };
+    let same = if o.from != 0 || o.age != 0. { std::env::var("TINYDROID_DATA").ok().filter(|d| std::path::Path::new(d).is_dir()) } else { None };
     if let Some(d) = same { o.data = d; } else {
         // a folder that belongs to all users cannot be written to. One that somebody looks at just now (a scanner for viruses) can, a moment later
         let can = |d: &str| std::fs::create_dir_all(format!("{d}/data/cache")).is_ok() && std::fs::write(format!("{d}/data/cache/.w"), "").is_ok();
         if !(0..8).any(|k| { if k > 0 { std::thread::sleep(std::time::Duration::from_millis(60)); } can(&o.data) }) { if let Ok(l) = std::env::var("LOCALAPPDATA") { o.data = w::elsewhere(&l); } }
     }
+}
+/// Before anything is read: which size?
+#[cfg(windows)]
+fn window_first(o: &mut Opt) -> Result<(), String> {
+    use os::window as w;
+    w::aware();
+    w::inherit(o.from);
     std::fs::create_dir_all(format!("{}/data/cache", o.data)).map_err(|e| format!("{}: {e}", o.data))?;
     let d = std::path::absolute(&o.data).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     std::env::set_var("TINYDROID_DATA", &d);
@@ -929,7 +939,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     if let Some((code, at)) = o.died.as_ref().map(|c| (u32::from_str_radix(c, 16).unwrap_or(0), 0)).or(o.rose) { tally::broke(code, at); }
     let mut talk = if o.console { console::Talk::new(&mut m, o.from) } else { None };
     // what this process was started with, without what was for it alone
-    let same = || { let (mut v, mut a) = (vec![], std::env::args().skip(1)); while let Some(x) = a.next() { if ["--open", "--age", "--from", "--adb-fds", "--died", "--rose"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } } v };
+    let same = || { let (mut v, mut a) = (one::pick(), std::env::args().skip(1)); while let Some(x) = a.next() { if ["--open", "--age", "--from", "--adb-fds", "--died", "--rose"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } } v };
     {
         let old = ["--age".to_string(), t0.elapsed().as_secs_f64().max(1.).to_string()];
         let app = [&["--open".to_string(), guest.clone()], &old[..], &same()].concat();

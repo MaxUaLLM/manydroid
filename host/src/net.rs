@@ -22,14 +22,25 @@ fn inside(from: At, asks: Option<[u8; 4]>) -> [u8; 4] { if from.0[0] != 127 { fr
 /// The address in the name under which name servers have the name of an address: 4.3.2.1.in-addr.arpa
 pub fn back(h: &str) -> Option<[u8; 4]> { let mut a = h.strip_suffix(".in-addr.arpa")?.parse::<std::net::Ipv4Addr>().ok()?.octets(); a.reverse(); Some(a) }
 type Answers = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<Vec<Vec<u8>>>>>>;
+/// What `--proxy` says: host, port, and the line that tells the proxy who one is. None if that is no address of a proxy
+pub fn proxy(p: &str) -> Option<(String, u16, String)> {
+    let p = p.strip_prefix("http://").unwrap_or(p).trim_end_matches('/');
+    let (who, at) = p.rsplit_once('@').map_or((None, p), |(w, a)| (Some(w), a));
+    let (h, n) = at.rsplit_once(':')?;
+    if h.is_empty() || h.contains(|c: char| c.is_whitespace() || c.is_control() || "/@:".contains(c)) { return None; }
+    // (a name or a password with an @ in it comes as %40)
+    let who = who.map(|w| { let (b, mut o, mut i) = (w.as_bytes(), vec![], 0); while i < b.len() { match w.get(i + 1..i + 3).filter(|_| b[i] == b'%').and_then(|x| u8::from_str_radix(x, 16).ok()) { Some(c) => { o.push(c); i += 3; } None => { o.push(b[i]); i += 1; } } } o });
+    Some((h.into(), n.parse().ok().filter(|n| *n != 0)?, who.map_or(String::new(), |w| format!("Proxy-Authorization: Basic {}\r\n", crate::serve::b64(&w)))))
+}
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
 #[derive(Default)]
-pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
+pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16, String)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
 impl Net {
     pub fn new(on: bool, proxy: Option<String>) -> Net {
-        let proxy = proxy.and_then(|p| { let p = p.trim_start_matches("http://").trim_end_matches('/'); let (h, n) = p.rsplit_once(':')?; Some((h.rsplit('@').next()?.to_string(), n.parse().ok()?)) });
-        Net { on, proxy, ..Default::default() }
+        let p = proxy.as_deref().and_then(self::proxy);
+        // one that cannot be understood must not mean that everything goes without it
+        Net { on: on && (proxy.is_none() || p.is_some()), proxy: p, ..Default::default() }
     }
     pub fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> {
         if h == "localhost" { return Ok(vec![SELF.into()]); }
@@ -94,8 +105,8 @@ impl Net {
             s.to = (ip, port);
             let ip = there;
             let a = match (&proxy, &name) {
-                (Some(_), None) if s.udp => return Err(101),
-                (Some((p, n)), _) if ip != [127, 0, 0, 1] => { let to = name.unwrap_or_else(|| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3])); s.req = format!("CONNECT {to}:{port} HTTP/1.1\r\nHost: {to}:{port}\r\n\r\n").into_bytes(); (sock::resolve(p).first().and_then(|a| v4(a)).ok_or(101)?, *n) }
+                (Some(_), _) if s.udp && ip != [127, 0, 0, 1] => return Err(101),
+                (Some((p, n, who)), _) if ip != [127, 0, 0, 1] => { let to = name.unwrap_or_else(|| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3])); s.req = format!("CONNECT {to}:{port} HTTP/1.1\r\nHost: {to}:{port}\r\n{who}\r\n").into_bytes(); (sock::resolve(p).first().and_then(|a| v4(a)).ok_or(101)?, *n) }
                 _ => (ip, port),
             };
             s.out = s.udp;
@@ -117,6 +128,8 @@ impl Net {
         let at = match to { Some((ip, p)) if s.udp => Some((v4(ip).ok_or(101)?, p)), None if s.udp && s.st == St::Open => Some(s.to), _ => None };
         if at.is_some_and(|a| here(a.0)) { return Ok(b.len()); }
         if !on { return Err(101); }
+        // datagrams cannot go through an HTTP proxy, and they shall not go around it
+        if self.proxy.is_some() && at.is_some_and(|a| self.way(a.0) != [127, 0, 0, 1]) { return Err(101); }
         self.busy();
         // others in the device can answer to it, too
         if udp { self.known(h)?; }
@@ -235,5 +248,25 @@ mod tests {
         // offline there is none
         assert_eq!(Net::new(false, None).servers(), "");
         for a in Net::new(true, None).servers().split(',').filter(|a| !a.is_empty()) { assert!(!a.starts_with("127.") && a.parse::<std::net::Ipv4Addr>().is_ok(), "{a}"); }
+    }
+    #[test]
+    fn who_one_is_to_a_proxy() {
+        assert_eq!(proxy("http://me:a%40b@10.1.2.3:8080/"), Some(("10.1.2.3".into(), 8080, "Proxy-Authorization: Basic bWU6YUBi\r\n".into())));
+        assert_eq!(proxy("host:1"), Some(("host".into(), 1, String::new())));
+        for p in ["", "host", "host:x", "host:0", "socks5://host:1", "https://host:1", "a b:1"] { assert_eq!(proxy(p), None, "{p}"); }
+        // one that is wrong does not mean without; and datagrams do not go around it
+        assert!(!Net::new(true, Some("socks5://host:1".into())).on && Net::new(true, None).on);
+        let mut n = Net::new(true, Some("127.0.0.1:9".into())); let h = n.socket(2).unwrap();
+        assert_eq!((n.send(h, b"x", Some((&[192, 0, 2, 1], 53))), n.connect(h, &[192, 0, 2, 1], 53)), (Err(101), Err(101)));
+    }
+    #[test]
+    fn through_a_proxy_that_wants_a_password() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || { let (mut s, _) = l.accept().unwrap(); let (mut b, mut q) = ([0; 999], vec![]); while !q.ends_with(b"\r\n\r\n") { let n = s.read(&mut b).unwrap(); assert!(n > 0); q.extend(&b[..n]); } s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap(); let n = s.read(&mut b).unwrap(); (String::from_utf8(q).unwrap(), b[..n].to_vec()) });
+        let mut n = Net::new(true, Some(format!("http://me:secret@127.0.0.1:{port}"))); let ip = n.resolve("example.org").unwrap()[0].clone(); let h = n.socket(1).unwrap();
+        let from = std::time::Instant::now(); while let Err(e) = n.connect(h, &ip, 443) { assert!(e == EINPROGRESS && from.elapsed().as_secs() < 5, "{e}"); std::thread::sleep(std::time::Duration::from_millis(5)); }
+        n.send(h, b"hello", None).unwrap(); let (q, d) = t.join().unwrap();
+        assert_eq!((&q[..], &d[..]), ("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\nProxy-Authorization: Basic bWU6c2VjcmV0\r\n\r\n", &b"hello"[..]));
     }
 }

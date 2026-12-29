@@ -1,5 +1,6 @@
-//! One device on this computer, whoever starts it, and from whichever folder, copy or version of the program. It has a claim that the system keeps for a living process and lets go of when
-//! that ends, however it ends (os::one). There is no file that somebody could delete, and no option, variable or setting for it: who wants two devices has to change this program.
+//! As many devices as somebody likes, each with a data folder of its own. A device has a claim on its folder that the system keeps for a living process and lets go of when that ends, however it
+//! ends (os::one). Who names no folder gets the next free one: storage, storage-2, storage-3 ...
+//! On Windows a window that is opened without a file is a new device, too; with files they go to the first one, if that is there.
 use crate::{link, os, Opt};
 use std::sync::atomic::*;
 use std::time::{Duration, Instant};
@@ -12,10 +13,14 @@ pub enum Claim { /* nobody had it */ New, /* the process before this one has lef
 /// With this code a process ends that is not the one
 pub const TAKEN: i32 = 3;
 
+/// The folder that this device has found for itself. The next process has to hear of it
+static PICKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub fn pick() -> Vec<String> { PICKED.lock().unwrap().iter().flat_map(|d| ["--data".to_string(), d.clone()]).collect() }
 /// Try to get it, for so long
 fn within(most: Duration) -> Claim { let t = Instant::now(); loop { match os::one::claim() { Claim::Taken if t.elapsed() < most => std::thread::sleep(Duration::from_millis(20)), c => return c } } }
 /// Before anything is read or written: this process is the device from now on, or it ends here. `turn`: a script has started it, and it waits until the others are done.
-pub fn claim(o: &mut Opt, turn: bool) {
+pub fn claim(o: &mut Opt, turn: bool, free: bool) {
+    os::one::at_folder(&o.data);
     // a program of an app needs none: it is a part of the device that has started it, and of nobody else's
     if o.program { if !os::one::child() { eprintln!("--program: no app has started this"); std::process::exit(TAKEN); } return; }
     // one that was ended a moment ago may still be on its way out; and on Windows whoever follows another process may be here before that has said so
@@ -29,6 +34,15 @@ pub fn claim(o: &mut Opt, turn: bool) {
             match link::pass(&d, u) { Some(false) => c = within(Duration::from_millis(100)), Some(true) => std::process::exit(0), None => { eprintln!("nobody waits for this address"); std::process::exit(0) } }
         }
     }
+    if let (Claim::Taken, true) = (&c, free && (cfg!(unix) || o.apk.is_empty() && o.apps.is_empty())) {
+        let first = o.data.clone();
+        for n in 2..10_000 {
+            o.data = format!("{first}-{n}");
+            os::one::at_folder(&o.data);
+            c = os::one::claim();
+            if !matches!(c, Claim::Taken) { *PICKED.lock().unwrap() = Some(o.data.clone()); eprintln!("{first} is in use, this device takes {}", o.data); break; }
+        }
+    }
     #[cfg(windows)]
     let check = std::env::args().any(|a| a == "--check");
     #[cfg(windows)]
@@ -38,13 +52,16 @@ pub fn claim(o: &mut Opt, turn: bool) {
         c = Claim::New;
     }
     if cfg!(feature = "trace") && turn { while let Claim::Taken = c { c = within(Duration::from_secs(60)); } }
+    // a file system without locks: nobody can say whether another device has this folder, and that is no reason not to start
+    #[cfg(unix)]
+    if let Claim::Unknown(e) = &c { eprintln!("This folder can't be locked, so don't open it twice: {e}"); return; }
     if let Claim::Taken = c { c = within(Duration::from_secs(1)); }
     // what one process tells the next one means nothing when somebody else says it
     if let Claim::New | Claim::Heir = c { (o.age, o.fds, o.afds) = (0., None, None); #[cfg(windows)] { (o.from, o.died, o.rose) = (0, None, None); } return; }
     // in English where it goes to a terminal or a log
     let why = |tr: fn(&'static str) -> &'static str| match &c {
         Claim::Unknown(e) => lang::fill(tr("Tinydroid can't make sure that it is the only one on this computer: {0}"), &[e]),
-        _ => tr("Tinydroid is already running on this computer. A computer can only run one.").to_string(),
+        _ => format!("Another device has the folder {} open. Give this one its own: --data FOLDER", o.data),
     };
     // (Windows does not say it. And only a process that does not have it may ask)
     #[cfg(unix)]
@@ -57,7 +74,7 @@ pub fn claim(o: &mut Opt, turn: bool) {
     std::process::exit(TAKEN)
 }
 /// In every turn of the device, and every few seconds it does something: is the claim still there? There are tools that take such things away from a running program, to get a second one
-/// beside it. If somebody else has it now, this device is one too many: it saves and ends.
+/// beside it. If somebody else has the folder now, this device saves and ends.
 pub fn look(m: &mut Machine) {
     static BEGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     static NEXT: AtomicU64 = AtomicU64::new(EVERY);
@@ -66,7 +83,7 @@ pub fn look(m: &mut Machine) {
     if now < NEXT.load(Ordering::Relaxed) { return; }
     NEXT.store(now + EVERY, Ordering::Relaxed);
     if os::one::look() { return; }
-    eprintln!("This Tinydroid ends, because it can no longer make sure that it is the only one on this computer.");
+    eprintln!("This device ends, because another one has opened its folder.");
     tinydroid_core::hands::halt();
     crate::leave(m);
     #[cfg(windows)]

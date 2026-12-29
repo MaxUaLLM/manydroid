@@ -10,11 +10,13 @@ pub struct Adb { l: TcpListener, c: Vec<(TcpStream, Conn)>, buf: Vec<u8> }
 fn quick(s: &TcpStream) { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); sock::alone(raw(s)); }
 impl Adb {
     pub fn new(port: u16, m: &mut Machine) -> Result<Adb, String> {
-        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("adb: port {port}: {e}"))?;
+        // (adb looks for emulators at odd numbers)
+        let l = crate::serve::listen(port, 2).map_err(|e| format!("adb: port {port}: {e}"))?;
         let _ = l.set_nonblocking(true);
         on(m);
         Ok(Adb { l, c: vec![], buf: vec![] })
     }
+    pub fn port(&self) -> u16 { self.l.local_addr().map_or(0, |a| a.port()) }
     /// An adb server looks for emulators when it starts; one that runs already wants to be told.
     pub fn hello(port: u16) {
         let to = std::env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5037u16);

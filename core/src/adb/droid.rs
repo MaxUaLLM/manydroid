@@ -298,7 +298,6 @@ async fn monkey(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
     let many = a.last().and_then(|x| x.parse::<u32>().ok()).unwrap_or(1);
     let Some(p) = val("-p").filter(|_| many > 1) else { let (c, o, e) = cx.java(a).await; fd.o.write(cx, o.as_bytes()).await; fd.e.write(cx, e.as_bytes()).await; return c; };
     let Some(f) = apk(cx, p).await else { fd.o.write(cx, b"** No activities found to run, monkey aborted.\n").await; return 252 };
-    if !crate::robot::may(cx.vm(), p, &f) { fd.e.write(cx, format!("monkey: {}\n", crate::robot::why(p)).as_bytes()).await; return 1; }
     let (all, seed) = (val("--all").and_then(|x| x.parse().ok()).unwrap_or(many), val("-s").and_then(|x| x.parse::<u32>().ok()).unwrap_or(0));
     let rest = |n: u32| { let mut w = a[..a.len() - 1].to_vec(); if val("--all").is_none() { w.extend(["--all".into(), all.to_string()]); } w.push(n.to_string()); w };
     let wait = val("--throttle").and_then(|x| x.parse::<u64>().ok()).unwrap_or(0).clamp(5, 60_000) * 1_000_000;

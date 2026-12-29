@@ -128,7 +128,7 @@ while i < len(d):
     i += 12 + n
 assert len(zlib.decompress(z)) == (w * 3 + 1) * h; print(w, h)"
 like "screencap to a file" "PNG image" a shell "screencap -p /sdcard/s.png; file /sdcard/s.png"
-code "input leaves a released app alone" 1 a shell "input tap 100 900"
+code "input reaches a released app" 0 a shell "input tap 100 900"
 like "am start of what is not there" "does not exist" a shell am start -n com.tananaev.calculator/.Nothing
 like "logcat -d" "^[0-9-]+ [0-9:.]+ +4321 +[0-9]+ [VDIWEF] " a logcat -d
 is "log and logcat" "I/hallo   : a  b" bash -c "$ADB -s localhost:$P shell 'log -t hallo \"a  b\"'; $ADB -s localhost:$P logcat -d -v tag -s hallo:I | tail -1"
