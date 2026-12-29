@@ -12,9 +12,16 @@ mod sys {
     pub fn detach(c: &mut Command) { use std::os::unix::process::CommandExt; unsafe { c.pre_exec(|| { libc::setsid(); Ok(()) }); } }
     /// Is this process still the device with this folder? A number can belong to somebody else by now.
     pub fn alive(pid: u32, data: &Path) -> bool {
-        let Ok(l) = std::fs::read(format!("/proc/{pid}/cmdline")) else { return false };
         let d = data.to_string_lossy();
-        l.split(|b| *b == 0).any(|a| a == d.as_bytes())
+        for _ in 0..500 {
+            let Ok(l) = std::fs::read(format!("/proc/{pid}/cmdline")) else { return false };
+            if !l.is_empty() { return l.split(|b| *b == 0).any(|a| a == d.as_bytes()); }
+            // nothing there: it has ended and nobody has taken note of that yet, or it is just being replaced by the process for another app
+            let t = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            if !t.rsplit_once(") ").is_some_and(|x| !x.1.starts_with(['Z', 'X'])) { return false; }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        true
     }
     pub fn stop(pid: u32, hard: bool) { unsafe { libc::kill(pid as i32, if hard { libc::SIGKILL } else { libc::SIGTERM }); } }
     pub fn load(pid: u32) -> Option<Load> {

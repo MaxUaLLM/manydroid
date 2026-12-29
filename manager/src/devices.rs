@@ -253,16 +253,22 @@ impl Home {
         if !["apk", "xapk", "apks", "apkm"].contains(&kind.as_str()) { return Err(format!("{name} is no app: .apk, .xapk, .apks or .apkm")); }
         // a single APK goes into a device that runs; an archive of several, or a device that is off, takes it when it starts
         if let (Ok(port), "apk") = (self.port(n), kind.as_str()) {
-            let mut f = fs::File::open(file).map_err(e(file))?;
-            let size = f.metadata().map_err(e(file))?.len();
+            let size = fs::metadata(file).map_err(e(file))?.len();
             let limit = Duration::from_secs(120 + size / 1_000_000);
-            let a = adb::Adb::open(port, &format!("exec:cmd package install -r -S {size}"), limit)?.feed(&mut f)?;
-            let a = String::from_utf8_lossy(&a).trim().to_string();
+            let mut a = String::new();
+            // (no answer at all: the device was going over to another app. To install it twice does no harm)
+            for k in 0..5 {
+                if k > 0 { std::thread::sleep(Duration::from_millis(300)); }
+                let mut f = fs::File::open(file).map_err(e(file))?;
+                let r = adb::Adb::open(port, &format!("exec:cmd package install -r -S {size}"), limit).and_then(|c| c.feed(&mut f));
+                a = match r { Ok(b) => String::from_utf8_lossy(&b).trim().to_string(), Err(x) if k == 4 => return Err(x), Err(_) => continue };
+                if !a.is_empty() { break; }
+            }
             return if a.contains("Success") { Ok(()) } else { Err(if a.is_empty() { format!("{name}: the device did not say whether it is installed") } else { a }) };
         }
         self.still(n, |p| { let d = p.join("data/data/app"); fs::create_dir_all(&d).map_err(e(&d))?; fs::copy(file, d.join(&name)).map_err(e(&d))?; Ok(()) })
     }
-    pub fn shell(&self, n: &str, cmd: &str) -> R<String> { adb::shell(self.port(n)?, cmd, Duration::from_secs(60)) }
+    pub fn shell(&self, n: &str, cmd: &str) -> R<adb::Said> { adb::shell(self.port(n)?, cmd, Duration::from_secs(60)) }
     pub fn picture(&self, n: &str) -> R<Vec<u8>> { let b = adb::exec(self.port(n)?, "screencap -p", Duration::from_secs(15))?; if b.starts_with(b"\x89PNG") { Ok(b) } else { Err(String::from_utf8_lossy(&b).trim().chars().take(300).collect()) } }
     pub fn log(&self, n: &str, lines: usize) -> R<String> { let b = fs::read(self.at(n)?.join("log.txt")).unwrap_or_default(); let s = String::from_utf8_lossy(&b[b.len().saturating_sub(400_000)..]); let l: Vec<&str> = s.lines().collect(); Ok(l[l.len().saturating_sub(lines)..].join("\n")) }
 

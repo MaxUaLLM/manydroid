@@ -48,6 +48,12 @@ fn ours(a: &Asked, port: u16) -> bool {
     known(host) && (origin.is_empty() || origin.strip_prefix("http://").is_some_and(known)) && !matches!(a.head("sec-fetch-site"), "cross-site" | "same-site")
 }
 fn serve(h: &Home, s: TcpStream, port: u16) {
+    let end = s.try_clone();
+    respond(h, s, port);
+    // whoever still sends when the answer is there gets to read it: a connection that closes with something unread in it takes the answer back
+    if let Ok(mut s) = end { let _ = s.shutdown(std::net::Shutdown::Write); let _ = s.set_read_timeout(Some(Duration::from_secs(2))); let (t, mut b) = (Instant::now(), [0; 16 << 10]); while t.elapsed() < Duration::from_secs(5) && s.read(&mut b).is_ok_and(|n| n > 0) {} }
+}
+fn respond(h: &Home, s: TcpStream, port: u16) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
     let _ = s.set_nodelay(true);
     let Ok(mut out) = s.try_clone() else { return };

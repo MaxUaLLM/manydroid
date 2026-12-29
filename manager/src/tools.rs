@@ -25,6 +25,7 @@ pub fn spots(xml: &str) -> Vec<Spot> {
 }
 fn look(h: &Home, n: &str) -> R<Vec<Spot>> {
     let s = h.shell(n, "uiautomator dump /sdcard/.look.xml >/dev/null && cat /sdcard/.look.xml; rm -f /sdcard/.look.xml")?;
+    let s = s.text;
     if s.contains("<hierarchy") { Ok(spots(&s)) } else { Err(format!("the screen can't be read: {}", s.trim())) }
 }
 pub const KEYS: &[(&str, u32)] = &[("back", 4), ("home", 3), ("enter", 66), ("delete", 67), ("tab", 61), ("escape", 111), ("up", 19), ("down", 20), ("left", 21), ("right", 22), ("menu", 82), ("recents", 187), ("volume_up", 24), ("volume_down", 25)];
@@ -50,9 +51,10 @@ pub fn act(h: &Home, n: &str, a: &Value) -> R<String> {
         "uninstall" => format!("pm uninstall {}", quote(s("app")?)),
         x => return Err(format!("nobody knows how to \"{x}\"")),
     };
-    let r = h.shell(n, &cmd)?;
-    let r = r.trim();
-    if r.starts_with("input:") || r.contains("monkey aborted") || r.starts_with("Failure") { Err(if r.contains("aborted") { "there is no such app on it".into() } else { r.into() }) } else { Ok(if r.is_empty() || r.contains("Events injected") { "done".into() } else { r.into() }) }
+    // (without a code: it has brought the device to another app itself, as the key for home does)
+    let s = h.shell(n, &cmd)?;
+    let r = s.text.trim();
+    if s.code.is_some_and(|c| c != 0) || r.contains("monkey aborted") || r.starts_with("Failure") { Err(if r.contains("aborted") { "there is no such app on it".into() } else { r.into() }) } else { Ok(if r.is_empty() || r.contains("Events injected") { "done".into() } else { r.into() }) }
 }
 
 fn tool(name: &str, about: &str, must: &[&str], p: Value) -> Value { json!({ "name": name, "description": about, "inputSchema": { "type": "object", "properties": p, "required": must } }) }
@@ -112,7 +114,7 @@ pub fn call(h: &Home, name: &str, a: &Value) -> R<Value> {
         "snapshot" => { let d = s("device")?; match s("action")? { "save" => h.snapshot(d, s("name")?), "restore" => h.restore(d, s("name")?), "delete" => h.forget_snapshot(d, s("name")?), "list" => return Ok(text(serde_json::to_string(&h.snapshots(d)?).unwrap())), x => return Err(format!("there is no action \"{x}\"")) }.map(|_| text("done")) }
         "install_app" => { let f = s("file")?; if !Path::new(f).is_file() { return Err(format!("there is no file {f}")); } told(each(&many()?, |n| h.install(n, Path::new(f)).map(|_| "installed".into()))) }
         "uninstall_app" => hands(json!({ "do": "uninstall", "app": a["app"] })),
-        "list_apps" => Ok(text(h.shell(s("device")?, "pm list packages -3")?.lines().filter_map(|l| l.strip_prefix("package:")).collect::<Vec<_>>().join("\n"))),
+        "list_apps" => Ok(text(h.shell(s("device")?, "pm list packages -3")?.text.lines().filter_map(|l| l.strip_prefix("package:")).collect::<Vec<_>>().join("\n"))),
         "open_app" => hands(json!({ "do": "open", "app": a["app"] })),
         "read_screen" => {
             let l = look(h, s("device")?)?;
@@ -122,8 +124,8 @@ pub fn call(h: &Home, name: &str, a: &Value) -> R<Value> {
         "screenshot" => Ok(json!([{ "type": "image", "mimeType": "image/png", "data": base64(&h.picture(s("device")?)?) }])),
         "tap" => { let mut v = a.clone(); v["do"] = if a["hold"] == json!(true) { "hold" } else { "tap" }.into(); hands(v) }
         "swipe" | "type_text" | "press_key" => { let mut v = a.clone(); v["do"] = match name { "swipe" => "swipe", "type_text" => "type", _ => "key" }.into(); hands(v) }
-        "shell" => { let c = s("command")?; told(each(&many()?, |n| h.shell(n, c).map(|t| t.trim_end().to_string()))) }
-        "read_log" => { let (d, k) = (s("device")?, a["lines"].as_u64().unwrap_or(100).clamp(1, 5000)); if a["logcat"] == json!(true) { crate::adb::shell(h.port(d)?, &format!("logcat -d -t {k}"), Duration::from_secs(20)).map(text) } else { h.log(d, k as usize).map(text) } }
+        "shell" => { let c = s("command")?; told(each(&many()?, |n| h.shell(n, c).map(|t| { let s = t.text.trim_end(); match t.code { Some(0) => s.to_string(), Some(k) => format!("{s}\n(it ended with code {k})").trim_start().to_string(), None => format!("{s}\n(the device went over to another app before this came to its end)").trim_start().to_string() } }))) }
+        "read_log" => { let (d, k) = (s("device")?, a["lines"].as_u64().unwrap_or(100).clamp(1, 5000)); if a["logcat"] == json!(true) { crate::adb::shell(h.port(d)?, &format!("logcat -d -t {k}"), Duration::from_secs(20)).map(|s| text(s.text)) } else { h.log(d, k as usize).map(text) } }
         _ => Err(format!("there is no tool \"{name}\"")),
     }
 }

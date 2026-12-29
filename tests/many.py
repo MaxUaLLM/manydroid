@@ -68,10 +68,16 @@ try:
     c, p = http('/api/picture?device=a-1'); ok('a picture', c == 200 and p[:4] == b'\x89PNG' and p[16:24] == bytes([0, 0, 1, 224, 0, 0, 3, 32]), p[:40])
     c, p = http(f'/api/install?devices=a-1,a-3&name=app.apk', raw=open(apk, 'rb').read()); ok('a file from the page', c == 200 and all(x['error'] is None for x in json.loads(p)['results']), p); ok('nothing of it stays', not os.listdir(os.path.join(home, 'uploads')))
     # ---- copies ----
-    ok('a file on the device', 'a-1' in str(tool('shell', devices='a-1', command='echo before > /sdcard/x; cat /sdcard/x'))); word = lambda n: str(tool('shell', devices=n, command='cat /sdcard/x')).split()[-1]
+    ok('a file on the device', 'before' in str(tool('shell', devices='a-1', command='echo before > /sdcard/x; cat /sdcard/x'))); word = lambda n: str(tool('shell', devices=n, command='cat /sdcard/x')).split()[-1]
     m('snapshot', 'a-1', 'save', 's'); tool('shell', devices='a-1', command='echo after > /sdcard/x'); ok('changed', word('a-1') == 'after'); m('snapshot', 'a-1', 'restore', 's'); ok('back at the snapshot, and running', word('a-1') == 'before')
     m('template', 'a-1', 'base'); m('new', '2', '--from', 'base', '--name', 'b'); m('clone', 'a-1', '1', '--name', 'c'); m('start', 'b-*,c-1'); ok('copies have what the first one had', [word(n) for n in ('b-1', 'b-2', 'c-1')] == ['before'] * 3); s = str(tool('list_apps', device='b-2')); ok('and its app', APP in s, s)
     tool('shell', devices='b-1', command='echo own > /sdcard/x'); ok('each has data of its own', word('b-2') == 'before' and word('a-1') == 'before')
+    # commands that come while the device goes over to another app
+    bad_ones = []
+    for i in range(24):
+        tool('open_app', devices='a-1,b-1', app=APP) if i % 2 else tool('press_key', devices='a-1,b-1', key='home'); r = str(tool('shell', devices='a-1,b-1', command=f'echo {i} > /sdcard/n; cat /sdcard/n'))
+        if r != f'a-1: {i}\nb-1: {i}': bad_ones.append(r)
+    ok('no command is lost while the app changes', not bad_ones, bad_ones)
     # ---- one that falls over ----
     if not wine:
         m('set', 'a-2', 'restart=true'); pid = json.load(open(os.path.join(home, 'devices', 'a-2', 'run.json')))['pid']
