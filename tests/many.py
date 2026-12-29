@@ -83,7 +83,8 @@ try:
         m('set', 'a-2', 'restart=true'); pid = json.load(open(os.path.join(home, 'devices', 'a-2', 'run.json')))['pid']
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], capture_output=True) if win else os.kill(pid, 9)
         ok('it is started again', till(lambda: state('a-2')['running'] and json.load(open(os.path.join(home, 'devices', 'a-2', 'run.json')))['pid'] != pid, 25), state('a-2'))
-    end(ui); ok('devices go on without the page', m('list').count(' runs ') == 6)
+    # (the manager alone, not what it has started)
+    ui.kill(); ui.wait(); s = m('list'); ok('devices go on without the page', s.count(' runs ') == 6, s)
     m('stop', 'all'); ok('all are off', ' runs ' not in m('list')); m('delete', 'a-*', '--yes'); s = m('list'); ok('those are gone', 'a-1' not in s and 'b-1' in s, s)
 finally:
     if ui and ui.poll() is None: end(ui)
