@@ -1,0 +1,332 @@
+//! The devices: each is a folder with its settings, its data and its log. Nothing else is kept anywhere, so the command line, the page and an agent all see the same, whoever of them runs.
+//!   devices/<name>/config.json   what somebody chose
+//!   devices/<name>/run.json      there while it is meant to run: its process and its ports
+//!   devices/<name>/data          apps and everything they write
+//!   devices/<name>/snapshots/<snapshot>
+//!   templates/<name>             a device to make others from
+use crate::{adb, os};
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub type R<T> = Result<T, String>;
+const SCREEN: u16 = 18100;
+const ADB: u16 = 5701;
+const MOST: usize = 500;
+
+pub struct Home { pub dir: PathBuf, pub engine: PathBuf, pub image: PathBuf }
+fn e(p: &Path) -> impl Fn(std::io::Error) -> String + '_ { move |x| format!("{}: {x}", p.display()) }
+fn read(p: &Path) -> Value { fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null) }
+/// All of it or nothing, also if the computer goes off in between
+fn write(p: &Path, v: &Value) -> R<()> { let t = p.with_extension("new"); fs::write(&t, serde_json::to_string_pretty(v).unwrap()).map_err(e(&t))?; fs::rename(&t, p).map_err(e(p)) }
+pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+/// Names become folders, so they are only these letters
+pub fn fine(n: &str) -> R<&str> { if !n.is_empty() && n.len() <= 40 && !n.starts_with('-') && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') { Ok(n) } else { Err(format!("\"{n}\" can't be a name: use up to 40 letters, digits, - and _")) } }
+
+/// What can be chosen for a device, and what it may be
+pub fn checked(v: &Value) -> R<Map<String, Value>> {
+    let mut out = Map::new();
+    for (k, x) in v.as_object().into_iter().flatten() {
+        // nothing there: as it comes
+        if x.is_null() || x.as_str() == Some("") { out.insert(k.clone(), Value::Null); continue; }
+        let s = x.as_str().map(|s| s.trim()).unwrap_or("");
+        let number = |lo: u64, hi: u64| x.as_u64().or_else(|| s.parse().ok()).filter(|n| (lo..=hi).contains(n)).map(Value::from).ok_or_else(|| format!("{k} has to be a number from {lo} to {hi}"));
+        let y = match k.as_str() {
+            "proxy" if s.strip_prefix("http://").and_then(|r| r.trim_end_matches('/').rsplit('@').next()?.rsplit_once(':')).is_some_and(|(h, n)| !h.is_empty() && !h.contains(['/', ':']) && n.parse::<u16>().is_ok_and(|n| n != 0)) && !s.contains(char::is_whitespace) => json!(s),
+            "proxy" => return Err("proxy has to look like http://user:password@host:port".into()),
+            "size" if s.split_once('x').is_some_and(|(w, h)| [w, h].iter().all(|n| n.parse::<u32>().is_ok_and(|n| (120..=4096).contains(&n)))) => json!(s),
+            "size" => return Err("size has to look like 720x1280".into()),
+            "locale" if s.len() < 40 && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"-,".contains(&c)) => json!(s),
+            "locale" => return Err("locale has to look like en-US".into()),
+            "graphics" if ["auto", "gpu", "cpu"].contains(&s) => json!(s),
+            "graphics" => return Err("graphics is auto, gpu or cpu".into()),
+            "dpi" => number(72, 960)?,
+            "fps" => number(1, 240)?,
+            "memory" => number(20, 65536)?,
+            "network" | "restart" => json!(x.as_bool().or_else(|| s.parse().ok()).ok_or_else(|| format!("{k} is true or false"))?),
+            "note" => json!(s.chars().take(200).collect::<String>()),
+            _ => return Err(format!("there is no setting \"{k}\"")),
+        };
+        out.insert(k.clone(), y);
+    }
+    Ok(out)
+}
+fn merge(to: &mut Value, from: Map<String, Value>) { if !to.is_object() { *to = json!({}); } let o = to.as_object_mut().unwrap(); for (k, v) in from { if v.is_null() { o.remove(&k); } else { o.insert(k, v); } } }
+
+/// One thing at a time with a device, whoever asks for it: the page, an agent, or what starts it again
+struct Hold(PathBuf);
+static HELD: (std::sync::Mutex<Vec<PathBuf>>, std::sync::Condvar) = (std::sync::Mutex::new(Vec::new()), std::sync::Condvar::new());
+fn hold(p: &Path) -> Hold { let mut l = HELD.0.lock().unwrap(); while l.iter().any(|x| x == p) { l = HELD.1.wait(l).unwrap(); } l.push(p.into()); Hold(p.into()) }
+impl Drop for Hold { fn drop(&mut self) { HELD.0.lock().unwrap().retain(|x| *x != self.0); HELD.1.notify_all(); } }
+
+impl Home {
+    pub fn find() -> R<Home> {
+        let var = |k: &str| std::env::var_os(k).filter(|x| !x.is_empty()).map(PathBuf::from);
+        let dir = var("MANYDROID_HOME").unwrap_or_else(os::home);
+        for d in ["devices", "templates"] { let p = dir.join(d); fs::create_dir_all(&p).map_err(e(&p))?; }
+        let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
+        let engine = var("MANYDROID_ENGINE").or_else(|| {
+            let mut l: Vec<PathBuf> = fs::read_dir(&here).ok()?.flatten().map(|f| f.path()).filter(|p| { let n = p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_lowercase()); if cfg!(windows) { n.starts_with("tinydroid") && n.ends_with(".exe") } else { n == "tinydroid" } }).collect();
+            l.sort();
+            l.pop()
+        }).unwrap_or_else(|| here.join("tinydroid"));
+        let image = var("MANYDROID_IMAGE").or_else(|| [here.join("image"), here.join("../../image")].into_iter().find(|p| p.join("system").is_dir())).unwrap_or_else(|| here.join("image"));
+        Ok(Home { dir: std::path::absolute(&dir).map_err(e(&dir))?, engine, image })
+    }
+    fn at(&self, n: &str) -> R<PathBuf> { let p = self.dir.join("devices").join(fine(n)?); if p.join("config.json").exists() { Ok(p) } else { Err(format!("there is no device \"{n}\"")) } }
+    fn list(&self, what: &str) -> Vec<String> {
+        let mut l: Vec<String> = fs::read_dir(self.dir.join(what)).into_iter().flatten().flatten().filter(|f| f.path().join("config.json").exists()).filter_map(|f| f.file_name().into_string().ok()).filter(|n| fine(n).is_ok()).collect();
+        // droid-2 before droid-10
+        l.sort_by_key(|n| { let d = n.len() - n.bytes().rev().take_while(|c| c.is_ascii_digit()).count(); (n[..d].to_string(), n[d..].parse::<u128>().unwrap_or(0), n.clone()) });
+        l
+    }
+    pub fn names(&self) -> Vec<String> { self.list("devices") }
+    pub fn templates(&self) -> Vec<String> { self.list("templates") }
+    /// "all", "running", "stopped", or names with commas and stars: droid-1,test-*
+    pub fn pick(&self, s: &str) -> R<Vec<String>> {
+        let (all, mut out) = (self.names(), vec![]);
+        for w in s.split(',').map(str::trim).filter(|w| !w.is_empty()) {
+            let l: Vec<String> = match w {
+                "all" => all.clone(),
+                "running" | "stopped" => all.iter().filter(|n| self.running(n).is_some() == (w == "running")).cloned().collect(),
+                _ if w.ends_with('*') => all.iter().filter(|n| n.starts_with(w.trim_end_matches('*'))).cloned().collect(),
+                _ => { self.at(w)?; vec![w.to_string()] }
+            };
+            if l.is_empty() && w.ends_with('*') { return Err(format!("no device is called {w}")); }
+            for n in l { if !out.contains(&n) { out.push(n); } }
+        }
+        Ok(out)
+    }
+    pub fn config(&self, n: &str) -> R<Value> { Ok(read(&self.at(n)?.join("config.json"))) }
+    pub fn configure(&self, n: &str, v: &Value) -> R<()> { let p = self.at(n)?.join("config.json"); let mut c = read(&p); merge(&mut c, checked(v)?); write(&p, &c) }
+    /// Its process and ports, if it runs
+    fn running(&self, n: &str) -> Option<Value> { let p = self.at(n).ok()?; let r = read(&p.join("run.json")); let pid = r["pid"].as_u64()? as u32; os::alive(pid, &p.join("data")).then_some(r) }
+    pub fn port(&self, n: &str) -> R<u16> { self.at(n)?; self.running(n).and_then(|r| r["adb"].as_u64()).map(|p| p as u16).ok_or_else(|| format!("{n} is not running")) }
+
+    fn free(&self, taken: &mut Vec<u16>, from: u16, step: u16) -> R<u16> {
+        let mut p = from;
+        loop {
+            if !taken.contains(&p) && std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, p)).is_ok() { taken.push(p); return Ok(p); }
+            p = p.checked_add(step).ok_or("there is no free port left")?;
+        }
+    }
+    /// New devices, from a template or from nothing. They are named prefix-1, prefix-2 ...
+    pub fn create(&self, count: usize, prefix: &str, template: Option<&str>, config: &Value) -> R<Vec<String>> {
+        if count == 0 || count > MOST { return Err(format!("from 1 to {MOST} devices at a time")); }
+        let from = match template.filter(|t| !t.is_empty()) { Some(t) => { let p = self.dir.join("templates").join(fine(t)?); if !p.join("config.json").exists() { return Err(format!("there is no template \"{t}\"")); } Some(p) } None => None };
+        self.make(count, prefix, from.as_deref(), config)
+    }
+    fn make(&self, count: usize, prefix: &str, from: Option<&Path>, config: &Value) -> R<Vec<String>> {
+        fine(&format!("{prefix}-99999"))?;
+        let own = checked(config)?;
+        // (two at once would find the same names and ports free)
+        let _one = hold(&self.dir);
+        let mut taken: Vec<u16> = self.names().iter().flat_map(|n| { let c = self.config(n).unwrap_or_default(); ["screen", "adb"].map(|k| c[k].as_u64().unwrap_or(0) as u16) }).collect();
+        let (mut out, mut k) = (vec![], 0);
+        while out.len() < count {
+            k += 1;
+            let n = format!("{prefix}-{k}");
+            let p = self.dir.join("devices").join(&n);
+            if p.exists() { continue; }
+            let mut c = from.map_or(json!({}), |f| read(&f.join("config.json")));
+            merge(&mut c, own.clone());
+            c["screen"] = self.free(&mut taken, SCREEN, 1)?.into();
+            c["adb"] = self.free(&mut taken, ADB, 2)?.into();
+            c["made"] = now().into();
+            fs::create_dir_all(&p).map_err(e(&p))?;
+            let r = match from { Some(f) if f.join("data").is_dir() => os::copy(&f.join("data"), &p.join("data")), _ => fs::create_dir_all(p.join("data")) };
+            // the settings come last: without them it is no device yet
+            if let Err(x) = r.map_err(e(&p)).and_then(|_| write(&p.join("config.json"), &c)) { let _ = fs::remove_dir_all(&p); return Err(x); }
+            out.push(n);
+        }
+        Ok(out)
+    }
+    /// Do something with a device that must not run meanwhile, and start it again if it did
+    fn still<T>(&self, n: &str, f: impl FnOnce(&Path) -> R<T>) -> R<T> {
+        let p = self.at(n)?;
+        let _one = hold(&p);
+        let on = self.running(n).is_some();
+        if on { self.down(n)?; }
+        let r = f(&p);
+        if on { self.up(n)?; }
+        r
+    }
+    pub fn clone(&self, n: &str, count: usize, prefix: Option<&str>) -> R<Vec<String>> {
+        if count == 0 || count > MOST { return Err(format!("from 1 to {MOST} devices at a time")); }
+        self.still(n, |p| self.make(count, prefix.unwrap_or(n), Some(p), &json!({})))
+    }
+    /// Copy a device (or a snapshot) to a place where nothing is yet
+    fn keep(from: &Path, config: &Path, to: &Path) -> R<()> {
+        if to.exists() { return Err(format!("\"{}\" exists already", to.file_name().unwrap_or_default().to_string_lossy())); }
+        let mut c = read(config);
+        for k in ["screen", "adb", "made"] { c.as_object_mut().map(|o| o.remove(k)); }
+        c["saved"] = now().into();
+        fs::create_dir_all(to).map_err(e(to))?;
+        os::copy(from, &to.join("data")).map_err(e(to)).and_then(|_| write(&to.join("config.json"), &c)).inspect_err(|_| { let _ = fs::remove_dir_all(to); })
+    }
+    pub fn template(&self, n: &str, name: &str) -> R<()> { let to = self.dir.join("templates").join(fine(name)?); self.still(n, |p| Self::keep(&p.join("data"), &p.join("config.json"), &to)) }
+    pub fn forget_template(&self, name: &str) -> R<()> { let p = self.dir.join("templates").join(fine(name)?); fs::remove_dir_all(&p).map_err(e(&p)) }
+    pub fn snapshots(&self, n: &str) -> R<Vec<Value>> {
+        let mut l: Vec<Value> = fs::read_dir(self.at(n)?.join("snapshots")).into_iter().flatten().flatten().filter_map(|f| { let c = read(&f.path().join("config.json")); c.is_object().then(|| json!({ "name": f.file_name().to_string_lossy(), "saved": c["saved"] })) }).collect();
+        l.sort_by_key(|x| x["saved"].as_u64());
+        Ok(l)
+    }
+    pub fn snapshot(&self, n: &str, name: &str) -> R<()> { fine(name)?; self.still(n, |p| Self::keep(&p.join("data"), &p.join("config.json"), &p.join("snapshots").join(name))) }
+    /// Back to a snapshot. What was there before goes only when the copy is complete.
+    pub fn restore(&self, n: &str, name: &str) -> R<()> {
+        fine(name)?;
+        self.still(n, |p| {
+            let (from, new, old, data) = (p.join("snapshots").join(name).join("data"), p.join("data.new"), p.join("data.old"), p.join("data"));
+            if !from.is_dir() { return Err(format!("{n} has no snapshot \"{name}\"")); }
+            for d in [&new, &old] { let _ = fs::remove_dir_all(d); }
+            os::copy(&from, &new).map_err(e(&new))?;
+            fs::rename(&data, &old).map_err(e(&data))?;
+            if let Err(x) = fs::rename(&new, &data) { let _ = fs::rename(&old, &data); return Err(e(&data)(x)); }
+            let _ = fs::remove_dir_all(&old);
+            Ok(())
+        })
+    }
+    pub fn forget_snapshot(&self, n: &str, name: &str) -> R<()> { let p = self.at(n)?.join("snapshots").join(fine(name)?); fs::remove_dir_all(&p).map_err(e(&p)) }
+    pub fn delete(&self, n: &str) -> R<()> { let p = self.at(n)?; let _one = hold(&p); self.down(n)?; fs::remove_dir_all(&p).map_err(e(&p)) }
+
+    pub fn start(&self, n: &str) -> R<()> { let p = self.at(n)?; let _one = hold(&p); self.up(n) }
+    pub fn stop(&self, n: &str) -> R<()> { let p = self.at(n)?; let _one = hold(&p); self.down(n) }
+    fn up(&self, n: &str) -> R<()> {
+        let p = self.at(n)?;
+        if self.running(n).is_some() { return Ok(()); }
+        if !self.engine.is_file() { return Err(format!("the program {} is missing", self.engine.display())); }
+        if !self.image.join("system").is_dir() { return Err(format!("the system image {} is missing", self.image.display())); }
+        let (c, log) = (self.config(n)?, p.join("log.txt"));
+        let _ = fs::rename(&log, p.join("log.old.txt"));
+        let f = fs::File::create(&log).map_err(e(&log))?;
+        let mut k = Command::new(&self.engine);
+        k.arg("--sys").arg(&self.image).arg("--data").arg(p.join("data")).arg("--no-stats").args(["--log", "5"]);
+        for (o, key) in [("--serve", "screen"), ("--adb", "adb"), ("--proxy", "proxy"), ("--size", "size"), ("--dpi", "dpi"), ("--locale", "locale"), ("--gl", "graphics"), ("--fps", "fps"), ("--budget", "memory")] {
+            let v = &c[key];
+            if !v.is_null() { k.arg(o).arg(v.as_str().map_or_else(|| v.to_string(), String::from)); }
+        }
+        k.arg(if c["network"] == json!(false) { "--offline" } else { "--net" });
+        k.stdin(Stdio::null()).stdout(f.try_clone().map_err(e(&log))?).stderr(f).current_dir(&p);
+        os::detach(&mut k);
+        let mut child = k.spawn().map_err(|x| format!("{}: {x}", self.engine.display()))?;
+        let mut run = json!({ "pid": child.id(), "screen": c["screen"], "adb": c["adb"], "since": now() });
+        // it says on which ports it is: others than asked for if somebody has those
+        let t = Instant::now();
+        loop {
+            let s = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+            let port = |mark: &str| s.lines().find_map(|l| l.strip_prefix(mark)?.trim_end_matches('/').parse::<u16>().ok());
+            if let (Some(a), Some(b)) = (port("http://localhost:"), port("adb connect localhost:")) { run["screen"] = a.into(); run["adb"] = b.into(); break; }
+            if let Ok(Some(x)) = child.try_wait() {
+                return Err(format!("{n} did not start ({x}): {}", s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it said nothing")));
+            }
+            if t.elapsed() > Duration::from_secs(30) { break; }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        write(&p.join("run.json"), &run)?;
+        // somebody has to take note of its end, or the system keeps its number
+        std::thread::spawn(move || { let _ = child.wait(); });
+        Ok(())
+    }
+    fn down(&self, n: &str) -> R<()> {
+        let p = self.at(n)?;
+        let (r, data) = (self.running(n), p.join("data"));
+        let _ = fs::remove_file(p.join("run.json"));
+        let port = r.as_ref().and_then(|r| r["adb"].as_u64()).map(|p| p as u16);
+        let Some(pid) = r.and_then(|r| r["pid"].as_u64()).map(|x| x as u32) else { return Ok(()) };
+        // the app goes to the background first: that is when apps save what they have not saved yet
+        if let Some(port) = port { let _ = adb::shell(port, "input keyevent 3; sleep 0.3", Duration::from_secs(3)); }
+        for hard in [false, true] {
+            os::stop(pid, hard);
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_secs(5) { if !os::alive(pid, &data) { return Ok(()); } std::thread::sleep(Duration::from_millis(30)); }
+        }
+        Err(format!("{n} doesn't stop (process {pid})"))
+    }
+    /// It was meant to run, and does not
+    pub fn fallen(&self, n: &str) -> bool { self.at(n).is_ok_and(|p| p.join("run.json").exists()) && self.running(n).is_none() }
+
+    pub fn install(&self, n: &str, file: &Path) -> R<()> {
+        let name = file.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+        let kind = name.rsplit('.').next().unwrap_or("").to_lowercase();
+        if !["apk", "xapk", "apks", "apkm"].contains(&kind.as_str()) { return Err(format!("{name} is no app: .apk, .xapk, .apks or .apkm")); }
+        // a single APK goes into a device that runs; an archive of several, or a device that is off, takes it when it starts
+        if let (Ok(port), "apk") = (self.port(n), kind.as_str()) {
+            let mut f = fs::File::open(file).map_err(e(file))?;
+            let size = f.metadata().map_err(e(file))?.len();
+            let limit = Duration::from_secs(120 + size / 1_000_000);
+            let a = adb::Adb::open(port, &format!("exec:cmd package install -r -S {size}"), limit)?.feed(&mut f)?;
+            let a = String::from_utf8_lossy(&a).trim().to_string();
+            return if a.contains("Success") { Ok(()) } else { Err(if a.is_empty() { format!("{name}: the device did not say whether it is installed") } else { a }) };
+        }
+        self.still(n, |p| { let d = p.join("data/data/app"); fs::create_dir_all(&d).map_err(e(&d))?; fs::copy(file, d.join(&name)).map_err(e(&d))?; Ok(()) })
+    }
+    pub fn shell(&self, n: &str, cmd: &str) -> R<String> { adb::shell(self.port(n)?, cmd, Duration::from_secs(60)) }
+    pub fn picture(&self, n: &str) -> R<Vec<u8>> { let b = adb::exec(self.port(n)?, "screencap -p", Duration::from_secs(15))?; if b.starts_with(b"\x89PNG") { Ok(b) } else { Err(String::from_utf8_lossy(&b).trim().chars().take(300).collect()) } }
+    pub fn log(&self, n: &str, lines: usize) -> R<String> { let b = fs::read(self.at(n)?.join("log.txt")).unwrap_or_default(); let s = String::from_utf8_lossy(&b[b.len().saturating_sub(400_000)..]); let l: Vec<&str> = s.lines().collect(); Ok(l[l.len().saturating_sub(lines)..].join("\n")) }
+
+    pub fn device(&self, n: &str) -> R<Value> {
+        let (c, r) = (self.config(n)?, self.running(n));
+        let l = r.as_ref().and_then(|r| os::load(r["pid"].as_u64()? as u32));
+        let on = r.is_some();
+        let r = r.unwrap_or_default();
+        let settings: Map<String, Value> = c.as_object().into_iter().flatten().filter(|(k, _)| !["screen", "adb", "made", "saved"].contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        Ok(json!({ "name": n, "running": on, "crashed": !on && self.fallen(n), "screen": if on { &r["screen"] } else { &c["screen"] }, "adb": if on { &r["adb"] } else { &c["adb"] }, "since": r["since"], "ram": l.as_ref().map(|l| l.ram), "cpu": l.as_ref().map(|l| l.cpu), "settings": settings }))
+    }
+    pub fn state(&self) -> Value { json!({ "version": env!("CARGO_PKG_VERSION"), "home": self.dir.to_string_lossy(), "devices": self.names().iter().filter_map(|n| self.device(n).ok()).collect::<Vec<_>>(), "templates": self.templates() }) }
+}
+
+/// The same for many devices, a few at a time: what became of each
+pub fn each<T: Send>(names: &[String], f: impl Fn(&str) -> R<T> + Sync) -> Vec<(String, R<T>)> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| for _ in 0..names.len().min(4) {
+        s.spawn(|| while let Some(n) = names.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let r = f(n); out.lock().unwrap().push((n.clone(), r)); });
+    });
+    let mut out = out.into_inner().unwrap();
+    out.sort_by_key(|x| names.iter().position(|n| *n == x.0));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn home(t: &str) -> Home { let dir = std::env::temp_dir().join(format!("manydroid-{t}-{}", std::process::id())); let _ = fs::remove_dir_all(&dir); for d in ["devices", "templates"] { fs::create_dir_all(dir.join(d)).unwrap(); } Home { engine: dir.join("none"), image: dir.join("none"), dir } }
+    #[test]
+    fn names_stay_in_their_folder() { for n in ["", "..", "a/b", "a\\b", "-x", "a b", "имя"] { assert!(fine(n).is_err(), "{n}"); } assert!(fine("droid-1_b").is_ok()); }
+    #[test]
+    fn many_at_once_and_from_a_template() {
+        let h = home("many");
+        let a = h.create(12, "d", None, &json!({ "size": "480x800" })).unwrap();
+        assert_eq!((a.len(), &a[11][..]), (12, "d-12"));
+        assert_eq!(h.names()[1..3], ["d-2", "d-3"]);
+        let mut ports: Vec<u64> = a.iter().flat_map(|n| { let c = h.config(n).unwrap(); [c["screen"].as_u64().unwrap(), c["adb"].as_u64().unwrap()] }).collect();
+        ports.sort(); ports.dedup(); assert_eq!(ports.len(), 24, "every device has ports of its own");
+        fs::write(h.dir.join("devices/d-1/data/x"), "1").unwrap();
+        fs::write(h.dir.join("devices/d-1/data/.lock"), "").unwrap();
+        h.template("d-1", "base").unwrap();
+        assert!(h.template("d-1", "base").is_err(), "nothing is written over");
+        let b = h.create(2, "t", Some("base"), &Value::Null).unwrap();
+        assert_eq!(fs::read_to_string(h.dir.join("devices").join(&b[1]).join("data/x")).unwrap(), "1");
+        assert!(!h.dir.join("devices").join(&b[1]).join("data/.lock").exists());
+        assert_eq!(h.config(&b[0]).unwrap()["size"], "480x800");
+        assert_eq!(h.pick("t-*,d-3").unwrap(), ["t-1", "t-2", "d-3"]);
+        assert!(h.pick("nobody").is_err() && h.pick("x*").is_err());
+        fs::remove_dir_all(&h.dir).unwrap();
+    }
+    #[test]
+    fn back_to_a_snapshot() {
+        let h = home("back"); h.create(1, "d", None, &Value::Null).unwrap();
+        let x = h.dir.join("devices/d-1/data/x");
+        fs::write(&x, "before").unwrap(); h.snapshot("d-1", "s").unwrap(); fs::write(&x, "after").unwrap();
+        assert!(h.restore("d-1", "other").is_err()); assert_eq!(fs::read_to_string(&x).unwrap(), "after");
+        h.restore("d-1", "s").unwrap(); assert_eq!(fs::read_to_string(&x).unwrap(), "before");
+        h.delete("d-1").unwrap(); assert!(h.names().is_empty()); fs::remove_dir_all(&h.dir).unwrap();
+    }
+    #[test]
+    fn settings() {
+        assert!(checked(&json!({ "size": "720x1280", "dpi": "320", "proxy": "http://a:b@c:1", "network": false, "note": "" })).is_ok());
+        for v in [json!({ "size": "big" }), json!({ "proxy": "--app" }), json!({ "proxy": "socks5://h:1" }), json!({ "proxy": "http://h" }), json!({ "dpi": 1 }), json!({ "args": "x" }), json!({ "graphics": "x" })] { assert!(checked(&v).is_err(), "{v}"); }
+    }
+}

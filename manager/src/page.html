@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Manydroid</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='5' width='12' height='22' rx='2' fill='%23234b6e'/><rect x='17' y='5' width='12' height='22' rx='2' fill='%23234b6e'/><path d='M2 19h28v5H2z' fill='%23f2c230'/></svg>">
+<style>
+/* A shelf of test phones in a lab: every phone has a strip of tape with its name, and the colour of the tape says how it is */
+:root {
+  color-scheme: light dark;
+  --wall: light-dark(#cfdae3, #1d3242); --board: light-dark(#e6edf2, #274154); --ink: light-dark(#142433, #e8f0f5); --soft: light-dark(#4b6072, #a3b8c7);
+  --line: light-dark(#a9bac8, #3d5a70); --go: light-dark(#1b4f7a, #8cc4ee); --go-ink: light-dark(#fff, #0f2536);
+  --tape: #f2c230; --tape-off: light-dark(#f3f5f6, #b9c6d0); --tape-bad: #ee7b62; --tape-ink: #1c1a10; --glass: #0c1820;
+  --size: 190px;
+  font: 15px/1.45 "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Cantarell, "Noto Sans", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--wall); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--board); border-radius: 5px; padding: 6px 13px; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--go); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--go); border-color: var(--go); color: var(--go-ink); font-weight: 600; }
+button.risky { color: light-dark(#a3301a, #ffa48f); }
+button.bare { border-color: transparent; background: none; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 16px 24px; }
+h1 { font-size: 23px; line-height: 1.1; font-weight: 700; margin: 0; letter-spacing: -.02em; }
+#sum { color: var(--soft); margin-right: auto; font-variant-numeric: tabular-nums; }
+header label { display: flex; align-items: center; gap: 8px; color: var(--soft); }
+input[type=range] { width: 110px; accent-color: var(--go); }
+main { flex: 1; padding: 6px 24px 120px; }
+#wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size), 1fr)); gap: 30px 22px; align-items: end; list-style: none; margin: 0; padding: 0; }
+.phone { position: relative; width: var(--size); justify-self: center; }
+.glass { display: block; position: relative; width: 100%; padding: 7px 7px 31px; border: 0; border-radius: 13px; background: light-dark(#2b3c49, #0f1c26); overflow: hidden; }
+.glass img { display: block; width: 100%; aspect-ratio: var(--shape, 9 / 16); object-fit: contain; border-radius: 7px; background: var(--glass); }
+.glass span { aspect-ratio: var(--shape, 9 / 16); display: grid; place-items: center; padding: 10px; border-radius: 7px; background: var(--glass); color: #9fb3c1; text-align: center; white-space: normal; font-size: 13px; }
+.tape { position: relative; display: flex; align-items: center; gap: 7px; width: calc(100% + 14px); margin: -29px 0 0 -7px; padding: 5px 9px; background: var(--tape-off); color: var(--tape-ink); font-weight: 600; cursor: pointer; user-select: none; color-scheme: light;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 3px) 20%, 100% 40%, calc(100% - 3px) 60%, 100% 80%, calc(100% - 2px) 100%, 0 100%, 3px 80%, 0 60%, 3px 40%, 0 20%); }
+.on .tape { background: var(--tape); } .bad .tape { background: var(--tape-bad); }
+.tape b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tape i { margin-left: auto; font-style: normal; font-weight: 400; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tape input { width: 16px; height: 16px; margin: 0; accent-color: #1b4f7a; flex: none; }
+.tape:has(:focus-visible) { outline: 3px solid var(--go); outline-offset: -3px; }
+.picked .glass { outline: 4px solid light-dark(#1f7fd1, #8cc4ee); outline-offset: 3px; }
+.tools { display: flex; justify-content: center; gap: 4px; padding-top: 5px; }
+.tools button { padding: 3px 9px; font-size: 13px; }
+#none { max-width: 34em; margin: 9vh auto 0; }
+#none h2 { font-size: 30px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 8px; } #none p { margin: 0 0 20px; color: var(--soft); }
+#bar { position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px; background: var(--board); border-top: 1px solid var(--line); }
+#bar output { font-weight: 600; margin-right: 8px; } #bar .gap { flex: 1; }
+#bar label { display: flex; gap: 7px; align-items: center; margin: 0 8px; }
+dialog { border: 0; border-radius: 10px; padding: 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); background: var(--board); color: var(--ink); overscroll-behavior: contain; }
+dialog::backdrop { background: rgb(8 20 30 / .6); }
+dialog h2 { margin: 0 0 16px; font-size: 21px; line-height: 1.2; }
+dialog p { margin: 0 0 14px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field { display: block; margin-bottom: 13px; } .field > span { display: block; margin-bottom: 3px; } .field small { color: var(--soft); }
+.field input:not([type=checkbox]), .field select, #say input { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--wall); }
+.check { display: flex; gap: 9px; margin-bottom: 11px; align-items: center; }
+details { margin-bottom: 14px; } summary { cursor: pointer; margin-bottom: 11px; }
+.end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.wrong { color: light-dark(#a3301a, #ffa48f); white-space: pre-wrap; overflow-wrap: anywhere; } .wrong:empty { display: none; }
+#big { width: fit-content; max-width: calc(100vw - 32px); padding: 14px; }
+#big[open] { display: flex; gap: 16px; }
+#big iframe { border: 0; border-radius: 6px; background: var(--glass); height: calc(100dvh - 70px); width: min(62vw, calc((100dvh - 140px) * var(--ratio, .5625))); min-width: 320px; }
+#side { width: 330px; display: flex; flex-direction: column; min-height: 0; }
+#side h2 { margin-bottom: 4px; } #side p { color: var(--soft); overflow-wrap: anywhere; }
+#side .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+#side h3 { font-size: 15px; margin: 4px 0 6px; }
+#log { flex: 1; min-height: 120px; margin: 0; padding: 9px; overflow: auto; background: var(--wall); border-radius: 5px; font: 12px/1.5 ui-monospace, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#snaps { list-style: none; margin: 0 0 10px; padding: 0; } #snaps li { display: flex; align-items: center; gap: 4px; } #snaps span { flex: 1; overflow-wrap: anywhere; } #snaps button { padding: 2px 8px; font-size: 13px; }
+#news { position: fixed; right: 20px; bottom: 78px; display: grid; gap: 8px; width: min(400px, calc(100vw - 40px)); }
+#news div { background: var(--ink); color: var(--wall); border-radius: 6px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; } #news .bad { background: #8d2a17; color: #fff; }
+body.drop main { outline: 4px dashed var(--go); outline-offset: -12px; }
+@media (max-width: 720px) { header, main { padding-inline: 14px; } #big[open] { flex-direction: column; overflow: auto; } #big iframe { height: 62dvh; width: 100%; min-width: 0; flex: none; } #side { width: 100%; } .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Manydroid</h1><span id="sum" role="status"></span>
+  <label><span data-t="Size"></span><input type="range" id="size" min="120" max="340" step="10"></label>
+  <button id="all" data-t="Select all"></button>
+  <button id="add" class="main" data-t="New devices"></button>
+</header>
+<main>
+  <div id="none" hidden><h2 data-t="The shelf is empty"></h2><p data-t="Make one device or fifty. Each has its own apps, data and network settings, and they all run side by side."></p><button class="main" id="add2" data-t="New devices"></button></div>
+  <ul id="wall"></ul>
+</main>
+<div id="bar" hidden>
+  <output id="count"></output>
+  <button data-do="start_devices" data-t="Start"></button><button data-do="stop_devices" data-t="Stop"></button>
+  <button id="inst" data-t="Install app"></button><button id="conf" data-t="Settings"></button>
+  <label><input type="checkbox" id="same"><span data-t="Control together"></span></label>
+  <span class="gap"></span><button id="del" class="risky" data-t="Delete"></button><button id="nobody" class="bare" data-t="Clear selection"></button>
+</div>
+<input type="file" id="file" accept=".apk,.xapk,.apks,.apkm" multiple hidden>
+<div id="news" role="status" aria-live="polite" popover="manual" style="border:0;background:none;padding:0;inset:auto 20px 78px auto;margin:0"></div>
+
+<dialog id="make" aria-labelledby="makeh"><form>
+  <h2 id="makeh"></h2><p id="makep" hidden></p>
+  <div class="row" id="first"><label class="field"><span data-t="How many"></span><input name="count" type="number" min="1" max="500" value="5" required></label>
+  <label class="field"><span data-t="Name"></span><input name="prefix" value="droid" pattern="[A-Za-z0-9_][A-Za-z0-9_\-]*" maxlength="30" required></label></div>
+  <label class="field" id="temp"><span data-t="From template"></span><select name="template"></select></label>
+  <div class="row"><label class="field"><span data-t="Screen"></span><input name="size" placeholder="720x1280" pattern="[0-9]{3,4}x[0-9]{3,4}"></label>
+  <label class="field"><span data-t="Language"></span><input name="locale" placeholder="en-US"></label></div>
+  <label class="field"><span data-t="Proxy"></span><input name="proxy" placeholder="http://user:password@host:port"></label>
+  <details><summary data-t="More settings"></summary>
+    <div class="row"><label class="field"><span data-t="Pixel density"></span><input name="dpi" type="number" min="72" max="960" placeholder="320"></label>
+    <label class="field"><span data-t="Frames per second"></span><input name="fps" type="number" min="1" max="240"></label>
+    <label class="field"><span data-t="Memory for an app, MB"></span><input name="memory" type="number" min="20"></label>
+    <label class="field"><span data-t="Graphics"></span><select name="graphics"><option value="">auto</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select></label></div>
+  </details>
+  <label class="check"><input type="checkbox" name="network" checked><span data-t="Internet access"></span></label>
+  <label class="check"><input type="checkbox" name="restart"><span data-t="Start again if it stops by itself"></span></label>
+  <label class="check" id="now"><input type="checkbox" name="start" checked><span data-t="Start them right away"></span></label>
+  <p class="wrong" role="alert"></p>
+  <div class="end"><button type="button" data-close data-t="Cancel"></button><button class="main" id="makego"></button></div>
+</form></dialog>
+
+<dialog id="ask" aria-labelledby="askh"><form><h2 id="askh"></h2><p id="askp"></p><label class="field" id="askf"><span></span><input name="v" pattern="[A-Za-z0-9_][A-Za-z0-9_\-]*" maxlength="40"></label>
+  <p class="wrong" role="alert"></p><div class="end"><button type="button" data-close data-t="Cancel"></button><button id="askgo"></button></div></form></dialog>
+
+<dialog id="big" aria-labelledby="bigh"><iframe id="live" title="Screen"></iframe><div id="side">
+  <h2 id="bigh"></h2><p id="bigp"></p>
+  <div class="acts"><button data-key="back" data-t="Back"></button><button data-key="home" data-t="Home"></button><button id="shot" data-t="Save picture"></button><button id="copy" data-t="Clone"></button><button id="keep" data-t="Save as template"></button></div>
+  <h3 data-t="Snapshots"></h3><ul id="snaps"></ul><div class="acts"><button id="snap" data-t="Save snapshot"></button></div>
+  <h3 data-t="Log"></h3><pre id="log" tabindex="0"></pre>
+  <div class="end"><button data-close class="main" data-t="Close"></button></div></div></dialog>
+
+<script>
+const RU = {
+  'Size': 'Размер', 'Select all': 'Выбрать все', 'New devices': 'Новые копии', 'The shelf is empty': 'Полка пустая', 'Make one device or fifty. Each has its own apps, data and network settings, and they all run side by side.': 'Создайте одну копию или пятьдесят. У каждой свои приложения, данные и сеть, и работают они одновременно.',
+  'Start': 'Запустить', 'Stop': 'Остановить', 'Install app': 'Установить приложение', 'Settings': 'Настройки', 'Control together': 'Управлять всеми сразу', 'Delete': 'Удалить', 'Clear selection': 'Снять выбор', 'How many': 'Сколько', 'Name': 'Имя', 'From template': 'Из шаблона', 'Screen': 'Экран', 'Language': 'Язык', 'Proxy': 'Прокси', 'More settings': 'Ещё настройки', 'Pixel density': 'Плотность пикселей', 'Frames per second': 'Кадров в секунду', 'Memory for an app, MB': 'Память приложению, МБ', 'Graphics': 'Графика',
+  'Internet access': 'Доступ в интернет', 'Start again if it stops by itself': 'Запускать снова, если упала', 'Start them right away': 'Сразу запустить', 'Cancel': 'Отмена', 'Back': 'Назад', 'Home': 'Домой', 'Save picture': 'Сохранить картинку', 'Clone': 'Клонировать', 'Save as template': 'Сделать шаблоном', 'Snapshots': 'Снимки', 'Save snapshot': 'Сделать снимок', 'Log': 'Журнал', 'Close': 'Закрыть',
+  '{0} of {1} running, {2} MB': 'Работают {0} из {1}, {2} МБ', '{0} selected': 'Выбрано: {0}', 'Empty device': 'Пустая копия', 'Create': 'Создать', 'Save settings': 'Сохранить настройки', 'Settings of {0}': 'Настройки: {0}', 'Empty fields stay as they are. The settings count from the next start.': 'Пустые поля не меняются. Настройки подействуют со следующего запуска.', 'The settings count from the next start.': 'Настройки подействуют со следующего запуска.',
+  'Off': 'Выключена', 'Stopped by itself. Open the log to see why.': 'Упала сама. Причина в журнале.', 'Waiting for a picture': 'Жду картинку', 'Open': 'Открыть', 'Created: {0}': 'Создано: {0}', 'Installed on {0}: {1}': 'Установлено на {0}: {1}', 'Installing {0} on {1}…': 'Ставлю {0} на {1}…', 'Delete {0}?': 'Удалить {0}?', 'Their apps, data and snapshots go too. This can\'t be undone.': 'Вместе с приложениями, данными и снимками. Вернуть будет нельзя.', 'Template name': 'Имя шаблона', 'Snapshot name': 'Имя снимка', 'How many copies': 'Сколько копий', 'The device restarts for a moment if it is running.': 'Если копия работает, она на секунду перезапустится.', 'Restore': 'Вернуть', 'Restore {0}?': 'Вернуть {0}?', 'What is on the device now will be replaced.': 'То, что сейчас на копии, заменится.', 'Saved': 'Сохранено', 'None yet': 'Пока нет', 'Select devices first, then drop the file.': 'Сначала выберите копии, потом бросайте файл.', 'Manydroid does not answer. Is it still running?': 'Manydroid не отвечает. Он ещё запущен?', 'Memory {0} MB, adb connect localhost:{1}': 'Память {0} МБ, adb connect localhost:{1}', 'Turned off. Start it to see its screen.': 'Выключена. Запустите, чтобы увидеть экран.', 'Delete this snapshot?': 'Удалить этот снимок?', 'Select {0}': 'Выбрать {0}',
+};
+const ru = navigator.language.startsWith('ru'), $ = s => document.querySelector(s), t = (s, ...a) => ((ru && RU[s]) || s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+document.documentElement.lang = ru ? 'ru' : 'en';
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
+let state = { devices: [], templates: [] }, open = null, busy = new Set(), lost = false;
+const picked = new Set(), cards = new Map(), store = (k, v) => { try { return v === undefined ? localStorage[k] : localStorage[k] = v; } catch { } };
+
+function news(text, bad) { const n = $('#news'), d = document.createElement('div'); d.textContent = text; if (bad) d.className = 'bad'; n.append(d); try { n.hidePopover(); } catch { } n.showPopover(); setTimeout(() => { d.remove(); if (!n.children.length) n.hidePopover(); }, bad ? 12000 : 4500); return d; }
+async function ask(path, o) { const r = await fetch(path, o), v = await r.json(); if (!r.ok) throw Error(v.error); return v; }
+const call = (tool, a = {}) => ask('/api/call', { method: 'POST', body: JSON.stringify({ tool, arguments: a }) }).then(v => v.content.map(c => c.text ?? '').join('\n'));
+/** What went wrong on some of them only */
+const partly = s => { const l = s.split('\n').filter(x => x.includes(': failed: ')); if (l.length) news(l.join('\n'), true); };
+async function on(names, tool, a = {}) { names.forEach(n => busy.add(n)); draw(); try { partly(await call(tool, { devices: names.join(','), ...a })); } catch (e) { news(e.message, true); } names.forEach(n => busy.delete(n)); await refresh(); }
+
+function card(n) {
+  const li = document.createElement('li'); li.className = 'phone';
+  li.innerHTML = '<button class="glass"><img alt="" hidden><span></span></button><label class="tape"><input type="checkbox"><b></b><i></i></label><div class="tools"><button></button><button></button></div>';
+  const [glass, , ] = li.children, [img, span] = glass.children, box = li.querySelector('input'), [run, look] = li.querySelectorAll('.tools button');
+  li.querySelector('b').textContent = n; box.setAttribute('aria-label', t('Select {0}', n)); glass.setAttribute('aria-label', n);
+  box.onchange = () => { box.checked ? picked.add(n) : picked.delete(n); draw(); };
+  run.onclick = () => on([n], find(n).running ? 'stop_devices' : 'start_devices');
+  look.onclick = () => show(n);
+  // together: a tap or a swipe on one of them goes to all that are selected, at the same place of their screens
+  let from = null;
+  const place = e => { const r = img.getBoundingClientRect(), k = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight); return { x: Math.round((e.clientX - r.left - (r.width - img.naturalWidth * k) / 2) / k), y: Math.round((e.clientY - r.top - (r.height - img.naturalHeight * k) / 2) / k) }; };
+  const all = () => $('#same').checked && picked.has(n) && !img.hidden;
+  glass.onpointerdown = e => { if (all()) { from = place(e); glass.setPointerCapture(e.pointerId); } };
+  glass.onpointerup = e => {
+    if (!from) return;
+    const a = from, b = place(e), l = [...picked].filter(d => find(d)?.running).join(','); from = null;
+    (Math.hypot(a.x - b.x, a.y - b.y) > 15 ? call('swipe', { devices: l, ...a, to_x: b.x, to_y: b.y }) : call('tap', { devices: l, ...a })).then(partly, e => news(e.message, true));
+  };
+  glass.onclick = () => { if (!all()) show(n); };
+  img.draggable = false;
+  const c = { li, img, span, box, run, look, mem: li.querySelector('i'), url: null, seen: true };
+  eyes.observe(li); li.dataset.n = n; return c;
+}
+const eyes = new IntersectionObserver(l => { for (const e of l) { const c = cards.get(e.target.dataset.n); if (c) c.seen = e.isIntersecting; } }, { rootMargin: '200px' });
+const find = n => state.devices.find(d => d.name === n);
+const put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
+function draw() {
+  const names = new Set(state.devices.map(d => d.name));
+  for (const [n, c] of cards) if (!names.has(n)) { eyes.unobserve(c.li); c.li.remove(); if (c.url) URL.revokeObjectURL(c.url); cards.delete(n); picked.delete(n); }
+  state.devices.forEach((d, i) => {
+    let c = cards.get(d.name); if (!c) cards.set(d.name, c = card(d.name));
+    if ($('#wall').children[i] !== c.li) $('#wall').insertBefore(c.li, $('#wall').children[i] ?? null);
+    put(c.li, 'className', 'phone' + (d.running ? ' on' : d.crashed ? ' bad' : '') + (picked.has(d.name) ? ' picked' : ''));
+    put(c.box, 'checked', picked.has(d.name)); put(c.run, 'disabled', busy.has(d.name));
+    put(c.run, 'textContent', t(d.running ? 'Stop' : 'Start')); put(c.look, 'textContent', t('Open'));
+    put(c.mem, 'textContent', d.running ? `${Math.round(d.ram / 1048576)} MB` : '');
+    if (!d.running && c.url) { URL.revokeObjectURL(c.url); c.url = null; c.img.hidden = true; c.img.removeAttribute('src'); }
+    put(c.span, 'hidden', !c.img.hidden); put(c.span, 'textContent', t(d.running ? 'Waiting for a picture' : d.crashed ? 'Stopped by itself. Open the log to see why.' : 'Off'));
+    const s = (d.settings.size ?? '720x1280').split('x'); if (!c.url) c.li.style.setProperty('--shape', `${s[0]} / ${s[1]}`);
+  });
+  const l = state.devices.filter(d => d.running);
+  put($('#sum'), 'textContent', state.devices.length ? t('{0} of {1} running, {2} MB', l.length, state.devices.length, Math.round(l.reduce((a, d) => a + (d.ram ?? 0), 0) / 1048576)) : '');
+  $('#none').hidden = state.devices.length > 0 || lost; $('#all').hidden = !state.devices.length; $('#bar').hidden = !picked.size;
+  put($('#count'), 'textContent', t('{0} selected', picked.size));
+}
+async function refresh() {
+  try { state = await ask('/api/state'); lost = false; } catch { if (!lost) news(t('Manydroid does not answer. Is it still running?'), true); lost = true; }
+  draw(); if (open) facts();
+}
+/** Pictures one after another, four at a time, and only of those that can be seen: a wall of fifty must not cost more than it shows */
+async function pictures() {
+  const l = document.hidden || $('#big').open ? [] : state.devices.filter(d => d.running && cards.get(d.name)?.seen);
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    for (let d; d = l.shift();) {
+      const c = cards.get(d.name);
+      try {
+        const r = await fetch('/api/picture?device=' + d.name); if (!r.ok) continue;
+        const u = URL.createObjectURL(await r.blob()), i = new Image(); i.src = u; await i.decode();
+        const old = c.url; c.img.src = c.url = u; if (old) URL.revokeObjectURL(old);
+        c.img.hidden = false; c.span.hidden = true; c.li.style.setProperty('--shape', `${i.naturalWidth} / ${i.naturalHeight}`);
+      } catch { }
+    }
+  }));
+  setTimeout(pictures, 1000);
+}
+
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+for (const d of [$('#make'), $('#ask'), $('#big')]) d.onpointerdown = e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } };
+/** A form in a dialog: it closes when what it does has worked, and says what went wrong otherwise */
+function form(d, go) { const f = d.querySelector('form'), w = d.querySelector('.wrong'), b = f.querySelector('.end button:last-child'); w.textContent = ''; b.disabled = false; f.onsubmit = async e => { e.preventDefault(); b.disabled = true; w.textContent = ''; try { await go(f); d.close(); await refresh(); } catch (e) { w.textContent = e.message; } b.disabled = false; }; d.showModal(); }
+const KEYS = ['size', 'locale', 'proxy', 'dpi', 'fps', 'memory', 'graphics'];
+function make(names) {
+  const f = $('#make form'), one = names?.length === 1 ? find(names[0]).settings : null;
+  f.reset(); $('#first').hidden = $('#temp').hidden = $('#now').hidden = !!names;
+  for (const k of ['count', 'prefix']) f.elements[k].disabled = !!names;
+  $('#makeh').textContent = names ? t('Settings of {0}', names.length > 3 ? names.length : names.join(', ')) : t('New devices'); $('#makego').textContent = t(names ? 'Save settings' : 'Create');
+  $('#makep').hidden = !names; $('#makep').textContent = t(one ? 'The settings count from the next start.' : 'Empty fields stay as they are. The settings count from the next start.');
+  f.elements.template.replaceChildren(new Option(t('Empty device'), ''), ...state.templates.map(x => new Option(x, x))); $('#temp').hidden ||= !state.templates.length;
+  for (const k of ['network', 'restart']) f.elements[k].indeterminate = !!names && !one;
+  if (one) { for (const k of KEYS) f.elements[k].value = one[k] ?? ''; f.elements.network.checked = one.network !== false; f.elements.restart.checked = !!one.restart; }
+  form($('#make'), async f => {
+    const s = {}; for (const k of KEYS) { const v = f.elements[k].value.trim(); if (v || one) s[k] = v || null; }
+    for (const k of ['network', 'restart']) if (!f.elements[k].indeterminate) s[k] = f.elements[k].checked;
+    if (names) return partly(await call('configure_devices', { devices: names.join(','), settings: s }));
+    if (!f.elements.template.value) for (const k in s) if (s[k] === null) delete s[k];
+    const l = (await call('create_devices', { count: +f.elements.count.value, prefix: f.elements.prefix.value, template: f.elements.template.value || null, settings: s })).split('\n');
+    news(t('Created: {0}', l.length)); if (f.elements.start.checked) refresh().then(() => on(l, 'start_devices'));
+  });
+}
+function question(h, p, go, o = {}) {
+  $('#askh').textContent = h; $('#askp').textContent = p; $('#askf').hidden = !o.label; const i = $('#askf input'); i.disabled = !o.label; i.required = !!o.label; i.value = o.value ?? ''; i.type = o.number ? 'number' : 'text'; i.min = 1; $('#askf span').textContent = o.label ?? '';
+  $('#askgo').textContent = o.yes ?? t('Create'); $('#askgo').className = o.risky ? 'risky' : 'main'; form($('#ask'), f => go(f.elements.v.value));
+}
+async function install(files, names) {
+  if (!names.length) return news(t('Select devices first, then drop the file.'), true);
+  for (const f of files) {
+    const n = news(t('Installing {0} on {1}…', f.name, names.length));
+    try { const r = (await ask(`/api/install?devices=${names.join(',')}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).results, bad = r.filter(x => x.error); if (bad.length < r.length) news(t('Installed on {0}: {1}', r.length - bad.length, f.name)); if (bad.length) news(bad.map(x => `${x.device}: ${x.error}`).join('\n'), true); }
+    catch (e) { news(e.message, true); } n.remove();
+  }
+  refresh();
+}
+function show(n) { open = n; const d = find(n); $('#bigh').textContent = n; $('#live').hidden = true; $('#log').textContent = ''; $('#big').showModal(); if (d.running) { $('#live').src = `http://localhost:${d.screen}/`; $('#live').hidden = false; const [w, h] = (d.settings.size ?? '720x1280').split('x'); $('#live').style.setProperty('--ratio', w / h); } facts(); snaps(); log(); }
+function facts() { const d = find(open); if (!d) return $('#big').close(); put($('#bigp'), 'textContent', d.running ? t('Memory {0} MB, adb connect localhost:{1}', Math.round(d.ram / 1048576), d.adb) : t(d.crashed ? 'Stopped by itself. Open the log to see why.' : 'Turned off. Start it to see its screen.')); for (const b of document.querySelectorAll('#big [data-key], #shot')) b.disabled = !d.running; }
+async function log() { const n = open; if (!n) return; try { const s = await call('read_log', { device: n, lines: 300 }), e = $('#log'), end = e.scrollTop + e.clientHeight > e.scrollHeight - 30; if (open === n && e.textContent !== s) { e.textContent = s; if (end) e.scrollTop = e.scrollHeight; } } catch { } if (open === n) setTimeout(log, 2000); }
+async function snaps() {
+  const n = open, l = JSON.parse(await call('snapshot', { device: n, action: 'list' }).catch(() => '[]')); if (open !== n) return;
+  $('#snaps').replaceChildren(...(l.length ? l : [null]).map(s => {
+    const li = document.createElement('li'), a = document.createElement('span'); li.append(a); if (!s) { a.textContent = t('None yet'); return li; } a.textContent = s.name;
+    const b = (x, f) => { const b = document.createElement('button'); b.textContent = t(x); b.onclick = f; li.append(b); }, act = action => async () => { await call('snapshot', { device: n, action, name: s.name }); snaps(); if (action === 'restore') { $('#big').close(); } };
+    b('Restore', () => question(t('Restore {0}?', s.name), t('What is on the device now will be replaced.'), act('restore'), { yes: t('Restore'), risky: true })); b('Delete', () => question(t('Delete this snapshot?'), s.name, act('delete'), { yes: t('Delete'), risky: true })); return li;
+  }));
+}
+$('#big').onclose = () => { open = null; $('#live').src = 'about:blank'; };
+$('#add').onclick = $('#add2').onclick = () => make(); $('#conf').onclick = () => make([...picked]);
+$('#all').onclick = () => { state.devices.forEach(d => picked.add(d.name)); draw(); }; $('#nobody').onclick = () => { picked.clear(); draw(); };
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => on([...picked], b.dataset.do);
+$('#del').onclick = () => { const l = [...picked]; question(t('Delete {0}?', l.length > 6 ? l.length : l.join(', ')), t('Their apps, data and snapshots go too. This can\'t be undone.'), async () => partly(await call('delete_devices', { devices: l.join(',') })), { yes: t('Delete'), risky: true }); };
+$('#inst').onclick = () => $('#file').click(); $('#file').onchange = e => { install([...e.target.files], [...picked]); e.target.value = ''; };
+for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => call('press_key', { devices: open, key: b.dataset.key }).catch(e => news(e.message, true));
+$('#shot').onclick = async () => { const n = open, r = await fetch('/api/picture?device=' + n); if (!r.ok) return news((await r.json()).error, true); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = n + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+const still = t('The device restarts for a moment if it is running.');
+$('#copy').onclick = () => { const n = open; question(t('Clone'), still, async v => { await call('clone_device', { device: n, count: +v }); $('#big').close(); }, { label: t('How many copies'), value: 1, number: true, yes: t('Clone') }); };
+$('#keep').onclick = () => { const n = open; question(t('Save as template'), still, async v => { await call('save_template', { device: n, template: v }); $('#big').close(); news(t('Saved')); }, { label: t('Template name'), value: n, yes: t('Save as template') }); };
+$('#snap').onclick = () => { const n = open; question(t('Save snapshot'), still, async v => { await call('snapshot', { device: n, action: 'save', name: v }); $('#big').close(); news(t('Saved')); }, { label: t('Snapshot name'), value: new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-'), yes: t('Save snapshot') }); };
+addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); if (e.dataTransfer.files.length) install([...e.dataTransfer.files], [...picked]); });
+const size = $('#size'); size.value = store('size') ?? 190; size.oninput = () => { document.documentElement.style.setProperty('--size', size.value + 'px'); store('size', size.value); }; size.oninput();
+(async function tick() { if (!document.hidden) await refresh(); setTimeout(tick, 2000); })(); refresh().then(pictures);
+</script>
+</body>
+</html>
