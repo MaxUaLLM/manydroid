@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { name: "${{ matrix.name }}" }
-      - run: if [ -f ${{ matrix.name }}.zip ]; then unzip -q ${{ matrix.name }}.zip; else tar -xJf ${{ matrix.name }}.tar.xz; fi
+      - run: if [ -f ${{ matrix.name }}.zip ]; then python -m zipfile -e ${{ matrix.name }}.zip .; else tar -xJf ${{ matrix.name }}.tar.xz; fi
       - run: curl -fsSL --retry 3 -o app.apk https://f-droid.org/repo/org.billthefarmer.editor_198.apk || curl -fsSL -o app.apk https://f-droid.org/archive/org.billthefarmer.editor_198.apk
       - run: python -I tests/many.py ${{ matrix.name }} app.apk
         env: { PYTHONUTF8: 1 }
