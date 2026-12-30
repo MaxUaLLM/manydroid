@@ -207,6 +207,8 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --gl gpu|cpu     who draws OpenGL: the graphics card of this computer or the processor; auto: as it fits
   --game           mode for games for whatever runs: no limit for memory, 60 frames per second; --no-game: never. Without either it is on for games
   --landscape      hold the device lying, for apps that do not mind
+  --force-landscape keep the device in landscape even for portrait apps
+  --keymap NAME    built-in game keymap preset (moba, racing, rpg) when an app has no custom map
   --link ADDRESS   from the browser of this computer: an address for an app that waits for one (always the last option)
   --console        a shell of the device, for commands such as fps, rate, game, rotate, pm, am, input (help lists them)
   --size WxH --dpi N --locale id-ID --565
@@ -266,6 +268,8 @@ fn main() {
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
             "--landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); i -= 1; }
+            "--force-landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); o.cfg.props.push(("tinydroid.landscape".into(), "force".into())); i -= 1; }
+            "--keymap" => o.cfg.props.push(("tinydroid.keymap".into(), v)),
             "--script" => o.script = v,
             "--sys" => o.sys = v,
             "--data" => o.data = v,

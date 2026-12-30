@@ -21,6 +21,7 @@ public final class Boot {
     /** @param arg path of the APK to run and maybe an intent for it, or "" for the home screen */
     public static void main(String arg) throws Throwable {
         android.os.Environment.initForCurrentUser();
+        try { java.lang.reflect.Field sdk = android.content.pm.PackageParser.class.getDeclaredField("SDK_VERSION"); sdk.setAccessible(true); sdk.setInt(null, 34); } catch (Throwable t) { }
         dalvik.system.RuntimeHooks.setTimeZoneIdSupplier(() -> android.os.SystemProperties.get("persist.sys.timezone"));
         ActivityThread.initializeMainlineModules();
         // which endings belong to which types: the table is made when somebody asks

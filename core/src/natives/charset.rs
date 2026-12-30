@@ -146,6 +146,10 @@ mod tests {
     #[test]
     fn loose_names() {
         assert_eq!(super::find("EUC_JP").map(|v| v.0), Some("EUC-JP"));
+        for n in ["EUC_JP", "EUC-JP", "Shift_JIS", "SJIS", "GBK", "Big5"] {
+            assert!(super::find(n).is_some(), "missing charset {n}");
+            assert!(super::Set::new(n).is_some(), "failed Set::new({n})");
+        }
         assert!(super::Set::new("euc_jp").is_some());
         assert!(super::find("no_such_charset").is_none());
     }

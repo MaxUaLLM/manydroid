@@ -70,6 +70,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             if (o >= 0 || i == 0 || !clear(a)) break;
         }
         boolean lies = (u & 1) != 0;
+        if ("force".equals(android.os.SystemProperties.get("tinydroid.landscape"))) return lies ? u : 1;
         switch (o) {
             case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE: return lies ? u : 1;
             case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE: return lies ? u : 3;

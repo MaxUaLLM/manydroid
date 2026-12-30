@@ -166,12 +166,22 @@ pub fn step(vm: &mut Vm) -> u64 {
 }
 fn lift(vm: &mut Vm) { let (now, s) = (vm.host.now(), size(vm)); vm.ext.fw.keymap.lift(now, s); say(vm, 0); }
 /// The map of the app in front, which is new or has changed. `edit`: it is being made now, and the keys are for the layer that does that
+pub fn preset(name: &str) -> Option<&'static str> {
+    match name {
+        "moba" => Some("stick 51 29 47 32 0.16 0.78 0.15\ntap 38 0.88 0.82\ntap 39 0.78 0.86\ntap 40 0.82 0.68\ntap 49 0.90 0.62\ntap 62 0.88 0.82\n"),
+        "racing" => Some("tap 29 0.12 0.84\ntap 32 0.88 0.84\ntap 62 0.88 0.64\n"),
+        "rpg" => Some("tap 8 0.18 0.88\ntap 9 0.34 0.88\ntap 10 0.50 0.88\ntap 11 0.66 0.88\ntap 12 0.82 0.88\ntap 62 0.50 0.85\n"),
+        _ => None,
+    }
+}
 pub fn begin(vm: &mut Vm, edit: bool) {
     lift(vm);
     let f = format!("/data/system/keys/{}", vm.ext.fw.pkg);
     let s = if edit { None } else { vm.ext.files.slurp(&f) };
+    let fallback = if edit || s.is_some() { None } else { vm.props.iter().rev().find(|(k, _)| k == "tinydroid.keymap").and_then(|(_, v)| preset(v)) };
+    let all = s.map(|s| read(&String::from_utf8_lossy(&s))).or_else(|| fallback.map(read)).unwrap_or_default();
     let m = &mut vm.ext.fw.keymap;
-    (m.all, m.edit, m.alone) = (s.map_or(vec![], |s| read(&String::from_utf8_lossy(&s))), edit, None);
+    (m.all, m.edit, m.alone) = (all, edit, None);
 }
 /// Somebody begins to write text, or has done so: until then every key is what it is.
 pub fn typing(vm: &mut Vm, on: bool) { if on { lift(vm); } vm.ext.fw.keymap.typing = on; }
@@ -185,6 +195,27 @@ mod tests {
     /// A key at this time (ms): is it one of the map, and what comes of it?
     fn key(m: &mut Map, action: i32, code: i32, ms: u64) -> (bool, Vec<Act>) { let r = m.key(action, code, 0, ms * 1_000_000, S); (r, std::mem::take(&mut m.out)) }
     fn near(a: &[Act], b: &[Act]) { assert!(a.len() == b.len() && a.iter().zip(b).all(|(a, b)| match (a, b) { (Touch(a, i, x, y), Touch(b, k, u, v)) => a == b && i == k && (x - u).abs() < 0.1 && (y - v).abs() < 0.1, _ => a == b }), "{a:?} instead of {b:?}"); }
+
+    #[test]
+    fn keymap_presets_property() {
+        for name in ["moba", "racing", "rpg"] {
+            let s = preset(name).unwrap();
+            let mut m = map(s);
+            assert!(!m.all.is_empty(), "empty preset {name}");
+            let codes: Vec<i32> = m.all.iter().map(|e| e.keys[0]).collect();
+            for &(w, h) in &[(720f32, 1280f32), (1280., 720.), (1920., 1080.)] {
+                for &c in &codes {
+                    assert!(m.key(0, c, 0, 1_000_000, (w, h)));
+                    for a in std::mem::take(&mut m.out) {
+                        if let Touch(_, _, x, y) = a { assert!(x >= 0. && x < w && y >= 0. && y < h); }
+                    }
+                    assert!(m.key(1, c, 0, 2_000_000, (w, h)));
+                    m.out.clear();
+                }
+            }
+        }
+        assert!(preset("unknown").is_none());
+    }
 
     #[test]
     fn keymap_lines() {
