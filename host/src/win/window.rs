@@ -369,86 +369,19 @@ fn tip_text(i: i32, t: &State) -> String {
         _ => String::new(),
     }
 }
-unsafe fn draw_icon(dc: H, id: i32, r: Rect, col: u32, t: &State) {
+unsafe fn draw_icon(dc: H, id: i32, r: Rect, col: u32, bg: u32, t: &State) {
     let cx = (r.l + r.r) / 2;
     let cy = (r.t + r.b) / 2;
-    let sz = ((r.r - r.l).min(r.b - r.t) * 29 / 100).clamp(6, 9);
-    let pw = ((2 * t.bar) / 30).max(2) as u32;
-    let lb = LogBrush { style: 0, color: col, hatch: 0 };
-    let pen = ExtCreatePen(0x0001_0000, pw, &lb, 0, std::ptr::null());
-    let solid = CreateSolidBrush(col);
-    let old_p = SelectObject(dc, pen);
-    let old_b = SelectObject(dc, GetStockObject(5));
-    let line = |x1: i32, y1: i32, x2: i32, y2: i32| { MoveToEx(dc, x1, y1, std::ptr::null_mut()); LineTo(dc, x2, y2); };
-    let dot = |x: i32, y: i32, rad: i32| { SelectObject(dc, solid); Ellipse(dc, x - rad, y - rad, x + rad + 1, y + rad + 1); SelectObject(dc, GetStockObject(5)); };
-    match id {
-        0 => { line(cx + sz, cy, cx - sz + 1, cy); line(cx - sz + 1, cy, cx - sz / 4, cy - sz * 2 / 3); line(cx - sz + 1, cy, cx - sz / 4, cy + sz * 2 / 3); }
-        1 => { Ellipse(dc, cx - sz + 1, cy - sz + 1, cx + sz, cy + sz); }
-        2 => { RoundRect(dc, cx - sz + 1, cy - sz + 1, cx + sz, cy + sz, 4, 4); }
-        3 => {
-            let d = if t.collapsed { -1 } else { 1 };
-            let s = (sz * 2 / 3).max(4);
-            line(cx - d * s / 2, cy - s, cx + d * s / 2, cy);
-            line(cx + d * s / 2, cy, cx - d * s / 2, cy + s);
-        }
-        4 => {
-            RoundRect(dc, cx - sz, cy - sz / 2, cx + sz + 1, cy + sz, 3, 3);
-            line(cx - sz + 1, cy - sz / 2, cx - sz / 2, cy - sz + 1);
-            line(cx - sz / 2, cy - sz + 1, cx, cy - sz + 1);
-            line(cx, cy - sz + 1, cx + sz / 4, cy - sz / 2);
-        }
-        5 => {
-            RoundRect(dc, cx - sz, cy - sz * 2 / 3, cx + sz + 1, cy + sz * 2 / 3 + 1, 5, 5);
-            line(cx - sz / 2 - 2, cy, cx - sz / 2 + 2, cy);
-            line(cx - sz / 2, cy - 2, cx - sz / 2, cy + 2);
-            dot(cx + sz / 3, cy - 1, 1);
-            dot(cx + sz * 2 / 3, cy + 1, 1);
-        }
-        6 => {
-            Arc(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1, cx + 2, cy - sz, cx + sz, cy - 2);
-            line(cx + sz - 1, cy - sz + 1, cx + sz, cy - sz / 3);
-            line(cx + sz, cy - sz / 3, cx + sz / 3, cy - sz / 3);
-        }
-        7 => {
-            let pts = [Point { x: cx - sz, y: cy - sz / 3 }, Point { x: cx - sz / 3, y: cy - sz / 3 }, Point { x: cx + sz / 4, y: cy - sz * 3 / 4 }, Point { x: cx + sz / 4, y: cy + sz * 3 / 4 }, Point { x: cx - sz / 3, y: cy + sz / 3 }, Point { x: cx - sz, y: cy + sz / 3 }];
-            Polygon(dc, pts.as_ptr(), pts.len() as i32);
-            if t.muted { line(cx + sz / 2, cy - sz / 2, cx + sz, cy + sz / 2); line(cx + sz, cy - sz / 2, cx + sz / 2, cy + sz / 2); }
-            else { Arc(dc, cx, cy - sz * 2 / 3, cx + sz, cy + sz * 2 / 3, cx + sz / 2, cy + sz / 2, cx + sz / 2, cy - sz / 2); }
-        }
-        8 => {
-            RoundRect(dc, cx - sz, cy - sz / 2, cx + sz + 1, cy + sz * 3 / 4 + 1, 4, 4);
-            line(cx - sz / 3, cy - sz / 2, cx - sz / 5, cy - sz * 3 / 4);
-            line(cx - sz / 5, cy - sz * 3 / 4, cx + sz / 5, cy - sz * 3 / 4);
-            line(cx + sz / 5, cy - sz * 3 / 4, cx + sz / 3, cy - sz / 2);
-            Ellipse(dc, cx - sz / 2 + 1, cy - sz / 4, cx + sz / 2, cy + sz / 2 + 1);
-        }
-        9 => {
-            let by = cy + sz * 2 / 3;
-            dot(cx, by - 1, (pw as i32).max(2) - 1);
-            Arc(dc, cx - sz / 2, by - sz, cx + sz / 2 + 1, by + 1, cx + sz / 2, by - sz / 2, cx - sz / 2, by - sz / 2);
-            Arc(dc, cx - sz, by - sz * 2, cx + sz + 1, by + 2, cx + sz, by - sz, cx - sz, by - sz);
-            if !t.net { line(cx - sz, cy - sz, cx + sz, cy + sz); }
-        }
-        10 => {
-            line(cx - sz, cy - sz / 2, cx + sz, cy - sz / 2);
-            line(cx - sz, cy + sz / 2, cx + sz, cy + sz / 2);
-            dot(cx - sz / 3, cy - sz / 2, 2);
-            dot(cx + sz / 3, cy + sz / 2, 2);
-        }
-        11 => {
-            let e = sz - 1;
-            let k = (sz / 2).max(3);
-            line(cx - e, cy - e + k, cx - e, cy - e); line(cx - e, cy - e, cx - e + k, cy - e);
-            line(cx + e - k, cy - e, cx + e, cy - e); line(cx + e, cy - e, cx + e, cy - e + k);
-            line(cx - e, cy + e - k, cx - e, cy + e); line(cx - e, cy + e, cx - e + k, cy + e);
-            line(cx + e - k, cy + e, cx + e, cy + e); line(cx + e, cy + e, cx + e, cy + e - k);
-        }
-        _ => {}
-    }
-    SelectObject(dc, old_b);
-    SelectObject(dc, old_p);
-    DeleteObject(solid);
-    DeleteObject(pen);
+    let sz = ((r.r - r.l).min(r.b - r.t) * 56 / 100).clamp(14, 24);
+    let idx = match id {
+        3 if t.collapsed => 12,
+        7 if t.muted => 13,
+        9 if !t.net => 14,
+        11 if t.big => 15,
+        0..=11 => id as usize,
+        _ => return,
+    };
+    super::svg::draw(dc, idx, cx, cy, sz, col, bg);
 }
 unsafe fn draw_bar(dc: H) {
     let t = s();
@@ -473,6 +406,7 @@ unsafe fn draw_bar(dc: H) {
     for i in 0..(BOTTOM + SIDE_BTNS) {
         let r = btn_rect(i);
         if r.r <= r.l || r.b <= r.t { continue; }
+        let bg = if t.press == i { PRESS } else if t.hover == i { LIT } else { DARK };
         if t.hover == i || t.press == i {
             let old_p = SelectObject(dc, npen);
             let old_b = SelectObject(dc, if t.press == i { press } else { lit });
@@ -482,7 +416,7 @@ unsafe fn draw_bar(dc: H) {
             SelectObject(dc, old_p);
         }
         let col = if (i == 9 && !t.net) || (i == 7 && t.muted) { DIM } else { LIGHT };
-        draw_icon(dc, i, r, col, t);
+        draw_icon(dc, i, r, col, bg, t);
     }
     if bt < t.client.1 && t.hover >= 0 {
         let tip = tip_text(t.hover, t);

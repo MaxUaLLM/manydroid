@@ -17,6 +17,7 @@ pub mod page;
 pub mod sock;
 pub mod sound;
 pub mod web;
+mod svg;
 pub mod window;
 use api::*;
 use std::sync::atomic::*;
