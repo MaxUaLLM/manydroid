@@ -1,104 +1,164 @@
-<img src="docs/images/wall-light.png" alt="Eleven devices in the browser: two games of 2048 selected and controlled together, a text editor, a notes app, a file manager, a tablet, and two that are off">
+<div align="center">
 
-# Manydroid
+# DroidGame
 
-Many small Androids on one computer, side by side, in a browser tab. No virtual machines and nothing to switch on in the BIOS. An empty device takes about 5 MB of memory and starts before you have let go of the mouse.
+**Lightweight, high-performance Android 11 runtime for Windows and Linux — built for 3D games and multi-instance workflows.**
 
-It is a fork of [Tinydroid](https://github.com/zhinea/tinydroid), which runs Android apps the way Wine runs Windows programs. Tinydroid does that for one device and leaves released apps to human fingers. Manydroid takes both limits away and adds what you need once there is more than one phone on the shelf.
+[![Build Linux & Windows](https://github.com/Witnull/droidgame/actions/workflows/test.yml/badge.svg)](https://github.com/Witnull/droidgame/actions/workflows/test.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Witnull/droidgame?include_prereleases&label=download)](https://github.com/Witnull/droidgame/releases/tag/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)](#quick-start)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0-orange)](LICENSE)
 
-[Read this in Russian](README.ru.md)
+No virtual machines. No Hyper-V or BIOS virtualization required. An idle device uses ~5 MB of RAM and boots in a fraction of a second, while Game Mode unlocks discrete GPU acceleration and multi-threaded ARM64 JIT execution.
 
-## What you get
+[Quick Start](#quick-start) · [Features](#features) · [Gaming & CLI](#gaming--cli) · [Multi-Device & MCP](#multi-device-manydroid--mcp) · [Limitations](#limitations)
 
-**A shelf of phones.** Make fifty devices at once, from nothing or from a template with your apps already in it. Each has its own apps, data, screen size, language and proxy. The strip of tape on a phone is yellow while it runs, white when it is off and red if it fell over.
+</div>
 
-**One hand for all of them.** Select a few, turn on "Control together", and a tap or swipe on one happens on every one.
+---
 
-**A way back.** Take a snapshot before you try something and restore it afterwards. Clone a device with everything in it.
+## Showcase
 
-**adb without exceptions.** Every device has its own port. `input`, `uiautomator dump` and `monkey` work in every app, not only in debuggable ones.
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/demo.png" alt="Dislyte battle running inside Tinydroid game mode on Windows" height="520">
+      <br>
+      <sub><b>Game Mode</b> — 3D gaming on Windows with discrete GPU &amp; multi-core JIT</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/demo-ui.png" alt="Lightweight native Windows UI running at 5 MB RAM with compact SVG toolbar" height="520">
+      <br>
+      <sub><b>Native Desktop UI</b> — ~5 MB idle RAM with compact collapsible Lucide SVG toolbar</sub>
+    </td>
+  </tr>
+</table>
 
-**One MCP server for the whole shelf.** An agent can create devices, install apps, read the screen as text, tap by label, type, and look at pictures when text is not enough.
+---
 
-## Install
+## Features
 
-You need 64-bit Linux with glibc 2.35 or newer, or Windows 10 (1803) or newer. On Linux, with Rust, Clang and lld installed:
+- **Native Speed, Zero VM Overhead** — Runs ARM64 Android apps directly through a custom Dalvik/ART VM and x86-64 JIT, similar to how Wine runs Windows applications.
+- **Built for 3D Games** — Automatic discrete GPU selection (NVIDIA Optimus / AMD Switchable), OpenGL ES host acceleration, multi-threaded native execution, generous game-mode heap limits, and built-in keymap presets (`moba`, `racing`, `rpg`) plus an interactive on-screen keymap editor.
+- **Lean Google Services Compatibility** — Minimal, telemetry-free GMS/Firebase compatibility layer (`com.google.android.gms`, `com.android.vending`) so games that check for Google Play Services launch cleanly without Play Store bloat.
+- **Broad Package Support** — Drag-and-drop or install `.apk`, `.xapk`, `.apks`, `.apkm`, `.apk+`, and split `.zip` bundles directly, with API 34+ manifest compatibility.
+- **Compact Native & Web UI** — Clean bottom navigation and collapsible right-hand SVG toolbar (APK picker, keymap editor, rotate, mute, screenshot, network toggle, FPS & game mode settings, fullscreen, and optional smooth UI animations).
+- **Smooth Auto-Updates** — Built-in update check against the latest GitHub build with clean, zero-residue replacement on restart.
+- **Multi-Instance Shelf & AI Agent MCP** — Run dozens of isolated Android instances side by side in a browser tab with synchronized input, snapshots, templates, per-device ADB ports, and an MCP server.
+
+---
+
+## Quick Start
+
+### Download Prebuilt Packages
+
+Prebuilt binaries for **Windows 10/11 (x86-64)** and **Linux (x86-64, glibc 2.35+)** are published automatically on every push:
+
+1. Download the archive for your OS from the [**Latest Build Release**](https://github.com/Witnull/droidgame/releases/tag/latest).
+2. Extract the entire archive to a folder (keep `image/` beside `tinydroid` / `manydroid`).
+3. Launch:
+   - **Single native device (Windows):** double-click `tinydroid.exe` and drag-and-drop any `.apk` / `.xapk` onto the window.
+   - **Multi-device manager (Windows & Linux):** run `manydroid` and open `http://localhost:9100`.
+
+### Build from Source
+
+On Linux with Rust, Clang, `lld`, and Python 3 installed:
 
 ```sh
-git clone https://github.com/MaxUaLLM/manydroid
-cd manydroid
-tools/package.sh out
+git clone https://github.com/Witnull/droidgame.git
+cd droidgame
+tools/package.sh out linux windows
 ```
 
-That fetches the Android image from Tinydroid's release (36 MB), builds the programs and leaves `out/manydroid-linux-x86_64`, ready to run. `tools/package.sh out windows` builds the Windows version, also on Linux. [How to build it](docs/manager.md#building)
+This downloads the base system image (~36 MB), rebuilds `tinydroid.dex` if `javac` and Android `d8` are available, and outputs ready-to-run packages under `out/`. See [docs/manager.md](docs/manager.md#building) for detailed build instructions.
 
-Then start `manydroid`. The page opens at http://localhost:9100.
+---
 
-## From a terminal
+## Gaming & CLI
+
+Launch `tinydroid` directly from the terminal for full control over rendering, orientation, controls, and networking:
 
 ```sh
-manydroid new 10 --name test size=720x1280
+tinydroid.exe game.xapk --game --force-landscape --keymap moba --fps 60
+```
+
+| Flag | Description |
+| :--- | :--- |
+| `--game` / `--no-game` | Force game mode on (expanded heap, 60+ FPS pacing, no memory compression) or off |
+| `--force-landscape` | Lock device orientation to landscape even for portrait-declared activities |
+| `--keymap <preset>` | Apply a built-in keyboard preset (`moba`, `racing`, `rpg`) when no custom map exists |
+| `--fps <N \| dynamic>` | Target frame rate (`30`, `60`, `90`, `120`, or `dynamic`) |
+| `--gl <auto \| gpu \| cpu>` | Choose host GPU or software OpenGL ES renderer |
+| `--serve <PORT>` | Stream the screen and controls to a local web browser |
+| `--proxy <URL>` | Route traffic through an HTTP proxy (`http://user:pass@host:port`) |
+| `--adb [PORT]` | Expose an ADB server on the given port (default `5555`) |
+| `--share <DIR>` | Mount a host directory inside Android at `/sdcard/Computer` |
+| `--no-telemetry` | Disable optional diagnostic statistics |
+
+**Shortcuts:** `F11` / `Alt+Enter` fullscreen · `F10` FPS overlay · `Ctrl+R` rotate · `Ctrl+Shift+F9` keymap editor.
+
+---
+
+## Multi-Device (`manydroid`) & MCP
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/wall-dark.png">
+  <img src="docs/images/wall-light.png" alt="Manydroid browser shelf managing multiple Android devices side by side">
+</picture>
+
+Manage fleets of devices from the web UI (`http://localhost:9100`), CLI, ADB, or an AI agent via MCP:
+
+```sh
+manydroid new 5 --name farm size=720x1280
 manydroid start all
-manydroid install app.apk --to all
-manydroid open 'test-*' org.example.app
-manydroid shell test-1,test-2 "dumpsys battery"
-
-manydroid template test-1 ready        # keep it with everything in it
-manydroid new 40 --from ready
+manydroid install app.xapk --to all
+manydroid template farm-1 base
+manydroid new 20 --from base
 ```
 
-Or with plain adb, on the port that the page and `manydroid list` show:
-
-```sh
-adb connect localhost:5701
-adb -s localhost:5701 shell input tap 360 640
-```
-
-## For an agent
-
-```sh
-claude mcp add manydroid -- /path/to/manydroid mcp
-```
-
-Other clients take the same command, or `http://localhost:9100/mcp` while the page is open:
+Connect any MCP-compatible client (`claude`, Cursor, etc.) via stdio or HTTP (`http://localhost:9100/mcp`):
 
 ```json
-{ "mcpServers": { "manydroid": { "command": "/path/to/manydroid", "args": ["mcp"] } } }
+{
+  "mcpServers": {
+    "manydroid": {
+      "command": "/path/to/manydroid",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
-`read_screen` answers with lines such as `(384, 78) TextView "Edit" [tap]`, so a small local model without eyes can work with ordinary apps. Games draw everything themselves; for those there is `screenshot`. [All tools](docs/manager.md#tools-for-agents)
+See [docs/manager.md](docs/manager.md) for the complete CLI and MCP tool reference.
 
-## How much it takes
+---
 
-Measured on Linux with a quick build, as resident memory:
+## Footprint
 
-| | |
-|---|---|
-| 20 devices on the home screen | 102 MB together |
-| Starting those 20 | 0.2 s |
-| A text editor or a notes app | 9 to 13 MB each |
-| 2048, which draws with OpenGL | 60 to 76 MB each |
+Measured on Linux (resident memory):
 
-Heavy games want far more, and the processor gives out before the memory does.
+| Workload | Memory / Startup |
+| :--- | :--- |
+| Idle home screen (single device) | ~5 MB RAM |
+| 20 idle devices together | ~102 MB RAM (~0.2 s startup) |
+| Lightweight productivity apps | 9–13 MB each |
+| Lightweight OpenGL games (2048) | 60–76 MB each |
+| Heavy 3D Unity / Unreal games | Scales with game assets & textures |
 
-## What does not work
+---
 
-- It is Android 11, and it will stay that. No camera, no Bluetooth, no 32-bit libraries.
-- There are no Google services. Apps that insist on them, or on a certified phone, do not start. That includes many banking apps and games with strong protection. Manydroid says what it is and does not pretend to be another phone.
-- A proxy has to be an HTTP proxy. Datagrams (QUIC, voice calls) cannot go through one, so with a proxy they go nowhere instead of around it. Web pages inside apps cannot log in to a proxy that wants a password.
-- `run-as` opens the data of debuggable apps only. The files of all apps are on your disk anyway, in the folder of the device.
-- The Windows version is young. If something breaks there, [say so](https://github.com/MaxUaLLM/manydroid/issues).
+## Limitations
 
-What Tinydroid can and cannot do holds here as well: [its list of 368 apps](docs/apps.md), [its limitations](docs/usage.md#limitations).
+- **Android 11 / ARM64-only** — 32-bit-only (`armeabi-v7a`) native libraries, camera, and Bluetooth are not supported.
+- **No Play Integrity / SafetyNet** — The built-in GMS layer is intentionally minimal and telemetry-free; banking apps and games requiring certified Google Play Integrity or kernel anti-cheat will not pass attestation.
+- **HTTP Proxy Only** — UDP/QUIC traffic does not traverse HTTP proxies.
 
-## Whose work this is
+---
 
-The hard part, an Android runtime in 50 MB, is the work of [the Tinydroid authors](https://github.com/zhinea/tinydroid). They limited it to one device and to apps under development on purpose, and they have nothing to do with this fork: please do not send them its bugs. If Manydroid is useful to you, [sponsor them](https://github.com/sponsors/zhinea).
+## Credits & License
 
-Several devices are for testing, for keeping accounts of your own apart, for research and for play. What you do with them is between you and the services you use; many ban accounts for automation.
+Built on [Tinydroid](https://github.com/zhinea/tinydroid) and [Manydroid](https://github.com/MaxUaLLM/manydroid). Please report issues specific to this fork in [this repository's issue tracker](https://github.com/Witnull/droidgame/issues) rather than upstream.
 
-## License
+Licensed under [PolyForm Noncommercial 1.0.0](LICENSE). Personal, educational, and other noncommercial use is free; commercial licensing details and third-party attributions are in [NOTICE](NOTICE).
 
-[PolyForm Noncommercial 1.0.0](LICENSE), the license of Tinydroid. Personal, educational and other noncommercial use is free. For business use you need a license from the Tinydroid authors, whose address is in [NOTICE](NOTICE) together with the licenses of everything else in here.
-
-Android is a trademark of Google LLC. This project has no connection with Google.
+*Android is a trademark of Google LLC. This project is not affiliated with or endorsed by Google.*
