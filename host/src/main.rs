@@ -374,8 +374,9 @@ fn chosen(data: &str, line: &str) -> bool { disk::text(format!("{data}/data/syst
 fn stress(m: &mut Machine, data: &str) {
     use tinydroid_core::hands::{allow, When};
     // the others take processors that somebody else may want: not all of them. A clock that only goes while this process works would not know what to say
-    let n = if skipped() != 0 || chosen(data, "cores=1") { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(8) };
-    let (n, w) = match std::env::var("TINYDROID_HANDS") { Ok(v) => (v.trim_end_matches(['!', '+']).parse().unwrap_or(n), if v.ends_with('!') { When::Chance } else if v.ends_with('+') { When::Always } else { When::Needed }), Err(_) => (n, When::Needed) };
+    let n = if skipped() != 0 || chosen(data, "cores=1") { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(12) };
+    let default_when = if n >= 4 { When::Always } else { When::Needed };
+    let (n, w) = match std::env::var("TINYDROID_HANDS") { Ok(v) => (v.trim_end_matches(['!', '+']).parse().unwrap_or(n), if v.ends_with('!') { When::Chance } else if v.ends_with('+') { When::Always } else { When::Needed }), Err(_) => (n, default_when) };
     allow(n, w);
     if n > 1 { cold::aside(); }
     if let Ok(k) = std::env::var("TINYDROID_GC") { m.vm.heap.check = true; m.vm.heap.young_limit = k.parse::<u32>().unwrap_or(256) << 10; }
