@@ -295,9 +295,25 @@ fn clock(c: &mut Cpu) -> bool {
     if c.stop.is_none() { c.x[0] = 0; }
     true
 }
+/// gettimeofday: same lock-free path as clock_gettime.
+fn timeofday(c: &mut Cpu) -> bool {
+    let (tv, tz) = (c.x[0], c.x[1]);
+    if tv != 0 && (tv < 4096 || tv & 7 != 0 || tv >> 47 != 0) { return false; }
+    if tz != 0 && (tz < 4096 || tz & 3 != 0 || tz >> 47 != 0) { return false; }
+    let Some(f) = (unsafe { WALL }) else { return false };
+    let ns = f();
+    if tv != 0 { c.st(tv, [ns / 1_000_000_000, (ns / 1000) % 1_000_000]); }
+    if tz != 0 && c.stop.is_none() { c.st(tz, [0i32, 0i32]); }
+    if c.stop.is_none() { c.x[0] = 0; }
+    true
+}
 fn exc(c: &mut Cpu, i: u32) {
     let imm = (i >> 5) as u16;
-    if i == 0xd400_0001 && c.x[8] == 113 && clock(c) { return; }
+    if i == 0xd400_0001 {
+        if c.x[8] == 113 && clock(c) { return; }
+        if c.x[8] == 169 && timeofday(c) { return; }
+        if c.x[8] == 124 && crate::hands::many() && c.left > 10_000 { std::thread::yield_now(); c.x[0] = 0; c.left -= 10_000; return; }
+    }
     if i >> 21 & 7 == 2 && i & 31 == 0 { if let Some(f) = leaf(imm) { if let Some(v) = f(c) { c.x[0] = v; return; } } }
     c.stop = Some(match (i >> 21 & 7, i & 31) { (0, 1) => Stop::Svc, (1, 0) => Stop::Brk(imm), (2, 0) => Stop::Hle(imm), _ => Stop::Undef(i) });
 }

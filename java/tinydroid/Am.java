@@ -261,6 +261,7 @@ public abstract class Am extends IActivityManager.Stub {
     public boolean stopServiceToken(ComponentName n, IBinder t, int id) { ArrayList<Say> l = new ArrayList<>(); synchronized (svcs) { Svc s = svcs.get(n); if (s == null || id >= 0 && id != s.id) return false; s.started = false; drop(s, l); } say(l); return true; }
     public int bindIsolatedService(IApplicationThread c, IBinder token, Intent i, String type, IServiceConnection conn, int flags, String inst, String pkg, int user) {
         try {
+            if (Gms.bind(i, conn)) return 1;
             ServiceInfo x = find(i, type);
             if (x == null) return 0;
             ComponentName n = new ComponentName(x.packageName, x.name);
@@ -342,7 +343,8 @@ public abstract class Am extends IActivityManager.Stub {
         ProviderInfo p = Pm.get().resolveContentProvider(auth, 0x80, 0);
         if (p == null) return null;
         ContentProviderHolder h = new ContentProviderHolder(p);
-        if (Store.ours(p.name)) h.provider = Store.provider(auth);
+        if (Gms.ownsAuth(auth)) h.provider = Gms.provider(auth);
+        else if (Store.ours(p.name)) h.provider = Store.provider(auth);
         h.noReleaseNeeded = true;
         return h;
     }

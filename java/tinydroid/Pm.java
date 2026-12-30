@@ -158,6 +158,7 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     /** Who has signed the platform: a certificate that is good for nothing else. Apps that list what is installed take each one apart. */
     private static final String PLATFORM = "MIIBWzCCAQCgAwIBAgIBATAKBggqhkjOPQQDAjAdMRswGQYDVQQDDBJUaW55ZHJvaWQgcGxhdGZvcm0wIBcNMjYxMjI4MDI1MTU1WhgPMjA2NjEyMTgwMjUxNTVaMB0xGzAZBgNVBAMMElRpbnlkcm9pZCBwbGF0Zm9ybTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHWcTuqAhlFfK48vHnQ/un8+AuN3o+vXFI9VKSxFTNFX5kTi+o8ZSaqfn2ciRp662JZlq/pILQlTM6gIPL0n2rijLzAtMAwGA1UdEwQFMAMBAf8wHQYDVR0OBBYEFJg346cMRjH6OWhFXLMyof/eoVegMAoGCCqGSM49BAMCA0kAMEYCIQC22kVS+trPgn1BnypJH82Lu5Ne3wwlxRa9mUvJEfrmRAIhAPGNV+avyVPfi3pKnWieLeyaln3Jdu1Rh36vihbSnQsh";
+    static Signature platformSignature() { return new Signature(android.util.Base64.decode(PLATFORM, 0)); }
     static final int DANGER = PermissionInfo.PROTECTION_DANGEROUS;
     static final ArraySet<String> granted = new ArraySet<>();
     /** What somebody has allowed an app with `pm grant`: a file for each app that has any. */
@@ -189,10 +190,12 @@ public abstract class Pm extends IPackageManager.Stub {
     public int checkUidPermission(String perm, int uid) { return uid == 1000 ? 0 : app == null ? -1 : perm(perm, app.packageName); }
 
     public ApplicationInfo getApplicationInfo(String n, int flags, int user) {
+        if (Gms.ownsPkg(n)) return Gms.appInfo(n, flags);
         PackageParser.Package p = pkg(n);
         return p == null ? null : PackageParser.generateApplicationInfo(p, flags | 0x2000 /* disabled until used */, st, 0);
     }
     public PackageInfo getPackageInfo(String n, int flags, int user) {
+        if (Gms.ownsPkg(n)) return Gms.packageInfo(n, flags);
         PackageParser.Package p = pkg(n);
         if (p == null) return null;
         ArraySet<String> g = new ArraySet<>();
@@ -203,7 +206,7 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     public PackageInfo getPackageInfoVersioned(VersionedPackage v, int flags, int user) { return getPackageInfo(v.getPackageName(), flags, user); }
     /** The groups of Linux that come with permissions: the one that may open sockets (AID_INET) */
-    public int[] getPackageGids(String n, int flags, int user) { return pkg(n) == null ? null : perm(android.Manifest.permission.INTERNET, n) == 0 ? new int[] { 3003 } : new int[0]; }
+    public int[] getPackageGids(String n, int flags, int user) { if (Gms.ownsPkg(n)) return new int[] { 3003 }; return pkg(n) == null ? null : perm(android.Manifest.permission.INTERNET, n) == 0 ? new int[] { 3003 } : new int[0]; }
     /** Who has at least one of these. Unless the caller wants to know all that they have asked for, he hears which. */
     public ParceledListSlice getPackagesHoldingPermissions(String[] some, int flags, int user) {
         ArrayList<PackageInfo> l = new ArrayList<>();
@@ -227,7 +230,7 @@ public abstract class Pm extends IPackageManager.Stub {
         if (app != null) for (PackageParser.Instrumentation i : app.instrumentation) if (target == null || target.equals(i.info.targetPackage)) l.add(PackageParser.generateInstrumentationInfo(i, flags));
         return new ParceledListSlice<>(l);
     }
-    public int getPackageUid(String n, int flags, int user) { return pkg(n) == null ? -1 : "android".equals(n) ? 1000 : UID; }
+    public int getPackageUid(String n, int flags, int user) { if (Gms.ownsPkg(n)) return Gms.uid(n); return pkg(n) == null ? -1 : "android".equals(n) ? 1000 : UID; }
     public String[] getPackagesForUid(int uid) { return uid == UID && app != null ? new String[] { app.packageName } : uid == 1000 ? new String[] { "android" } : null; }
     // whoever gives a list gets as many answers
     public String[] getNamesForUids(int[] u) { String[] r = new String[u.length]; for (int i = 0; i < r.length; i++) r[i] = getNameForUid(u[i]); return r; }
@@ -318,6 +321,8 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     public ProviderInfo resolveContentProvider(String auth, int flags, int user) {
         if (app != null) for (PackageParser.Provider a : app.providers) if (a.info.authority != null) for (String s : a.info.authority.split(";")) if (s.equals(auth)) return PackageParser.generateProviderInfo(a, flags | 0x200, st, 0);
+        ProviderInfo g = Gms.providerInfo(auth);
+        if (g != null) return g;
         return Store.info(auth);
     }
     List<ProviderInfo> providers() {
@@ -466,7 +471,7 @@ public abstract class Pm extends IPackageManager.Stub {
         public void startActivityAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
     }
     List<ResolveInfo> receivers(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.receivers, i, type, flags, l, act); return l; }
-    List<ResolveInfo> services(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.services, i, type, flags, l, srv); return l; }
+    List<ResolveInfo> services(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.services, i, type, flags, l, srv); if (l.isEmpty()) { ResolveInfo g = Gms.resolveServiceInfo(i); if (g != null) l.add(g); } return l; }
     public ParceledListSlice queryIntentActivities(Intent i, String type, int flags, int user) { return new ParceledListSlice<>(activities(i, type, flags)); }
     public ParceledListSlice queryIntentReceivers(Intent i, String type, int flags, int user) { return new ParceledListSlice<>(receivers(i, type, flags)); }
     public ParceledListSlice queryIntentServices(Intent i, String type, int flags, int user) { return new ParceledListSlice<>(services(i, type, flags)); }

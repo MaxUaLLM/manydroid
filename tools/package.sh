@@ -9,6 +9,19 @@ if [ -z "$SYS" ]; then
   [ -d $C/image/system ] || { rm -rf $C/t; mkdir $C/t; tar -xJf $C/tinydroid-v0.11.5-linux-x86_64.tar.xz -C $C/t --strip-components=1 tinydroid-linux-x86_64/image; mv $C/t/image $C/image; rm -rf $C/t; }
   SYS=$C/image
 fi
+# rebuild tinydroid.dex from java/tinydroid when javac + Android SDK d8/android.jar are available
+D8=$(ls -1 ${ANDROID_HOME:-/nonexistent}/build-tools/*/lib/d8.jar ${TOOLS:-$HOME/tinydroid-tools}/android-*/lib/d8.jar 2>/dev/null | sort -V | tail -n 1 || true)
+AJAR=$(ls -1 ${ANDROID_HOME:-/nonexistent}/platforms/android-*/android.jar ${TOOLS:-$HOME/tinydroid-tools}/android-11/android.jar 2>/dev/null | sort -V | tail -n 1 || true)
+if command -v javac >/dev/null 2>&1 && [ -n "$D8" ] && [ -n "$AJAR" ]; then
+  echo "Rebuilding tinydroid.dex using $D8 and $AJAR"
+  python3 tools/dev/dexstub.py target/fwstubs.jar $(ls -1 $SYS/system/framework/*.dex | grep -v '/tinydroid\.dex$')
+  T=$(mktemp -d); mkdir -p "$T/c"
+  javac -encoding UTF-8 -nowarn -g:source,lines --release 8 -cp "target/fwstubs.jar:$AJAR" -d "$T/c" $(find java -name "*.java")
+  java -cp "$D8" com.android.tools.r8.D8 --release --min-api 30 --lib "$AJAR" --classpath target/fwstubs.jar --output "$T" $(find "$T/c" -name "*.class")
+  python3 tools/arrange.py "$T/classes.dex"
+  cp --remove-destination "$T/classes.dex" "$SYS/system/framework/tinydroid.dex"
+  rm -rf "$T"
+fi
 # the licence of the OpenJDK classes wants their source code beside every package
 get openjdk-classes-src.tar.gz c6f23102f8e894be9ecfd0fc13a8c9d0f859d808f8082d8f8955cdfde3dc98cd; cp $C/openjdk-classes-src.tar.gz $O/
 for s; do
