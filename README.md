@@ -19,7 +19,11 @@ No virtual machines. No Hyper-V or BIOS virtualization required. An idle device 
 
 ## Showcase
 
+<div align="center">
+
 https://github.com/user-attachments/assets/051a0af8-fe4a-4d04-8b74-9087cb977ffa
+
+</div>
 
 <table align="center">
   <tr>
