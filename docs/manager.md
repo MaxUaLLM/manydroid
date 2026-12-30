@@ -13,7 +13,7 @@ Devices go on when the page and the manager are closed. The manager has to run f
 - Drop APKs on the page to install them on the selected devices.
 - "Control together": taps and swipes on a selected phone go to all selected ones, at the same place on the screen. They should have the same screen size.
 
-A split app (`.xapk`, `.apks`, `.apkm`) restarts the device for a moment when it is installed.
+A split app (`.xapk`, `.apks`, `.apkm`, `.apk+`) restarts the device for a moment when it is installed.
 
 ## Settings of a device
 
@@ -25,6 +25,9 @@ A split app (`.xapk`, `.apks`, `.apkm`) restarts the device for a moment when it
 | `network` | `false`: apps have no internet |
 | `restart` | `true`: start it again when it stops by itself |
 | `graphics` | `gpu`, `cpu` or `auto` |
+| `game` | the mode for games: `on`, `off` or `auto`, which turns it on when a game is opened |
+| `keys` | a keyboard for games: `moba`, `racing` or `rpg` |
+| `landscape` | `true`: the screen always lies |
 | `fps` | the frame rate |
 | `memory` | above so many MB, unused memory is packed (50) |
 | `note` | a word for yourself |
@@ -73,6 +76,6 @@ Each device listens on a port of its own on this computer: `manydroid list` show
     tools/package.sh out windows    # Windows, built on Linux
     PROFILE=quick tools/package.sh out     # builds in a minute or two, runs a few per cent slower
 
-Linux needs Rust, Clang and lld. The Windows version also needs `rustup target add x86_64-pc-windows-gnu` and `pip install --require-hashes -r tools/dev/zig.txt`. The system image comes from the release of Tinydroid that this version is based on, and its checksum is checked. To build the image and the Java part yourself, see [building.md](building.md).
+Linux needs Rust, Clang and lld. The Windows version also needs `rustup target add x86_64-pc-windows-gnu` and `pip install --require-hashes -r tools/dev/zig.txt`. The system image comes from the release of Tinydroid that this version is based on, and its checksum is checked. With `javac` and an Android SDK (`ANDROID_HOME`), the script puts the Java part of Manydroid into it; without them it says that the one of Tinydroid stays, and `--force-landscape` does not work then. To build the image and the Java part yourself, see [building.md](building.md).
 
 `cargo test -p manydroid -p tinydroid -p tinydroid-core` runs the small tests, `python3 tests/many.py out/manydroid-linux-x86_64 app.apk` the large one, with real devices.

@@ -36,7 +36,7 @@ public final class Bundles {
 
     // ---- archives ----
     /** Is this the name of an archive with an app in it? A .zip can be one, too: `holds` knows. */
-    public static boolean named(String n) { n = n.toLowerCase(Locale.ROOT); return n.endsWith(".xapk") || n.endsWith(".apks") || n.endsWith(".apkm") || n.endsWith(".zip"); }
+    public static boolean named(String n) { n = n.toLowerCase(Locale.ROOT); return n.endsWith(".xapk") || n.endsWith(".apks") || n.endsWith(".apkm") || n.endsWith(".apk+") || n.endsWith(".zip"); }
     /** Are there apps in this archive? (An APK is an archive as well, but it is an app.) */
     public static boolean holds(File f) {
         try (RandomAccessFile z = new RandomAccessFile(f, "r")) { boolean apk = false; for (Item i : list(z)) { if (i.name.equals("AndroidManifest.xml")) return false; apk |= i.apk(); } return apk; } catch (IOException e) { return false; }

@@ -1131,3 +1131,27 @@ Press the key that is to be another one.
 
 Space
 空格
+
+Show tools
+显示工具栏
+
+Hide tools
+隐藏工具栏
+
+Mute
+静音
+
+Unmute
+取消静音
+
+Screenshot
+截图
+
+Animations
+动画
+
+Volume up
+增大音量
+
+Volume down
+减小音量

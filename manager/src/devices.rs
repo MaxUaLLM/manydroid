@@ -42,10 +42,14 @@ pub fn checked(v: &Value) -> R<Map<String, Value>> {
             "locale" => return Err("locale has to look like en-US".into()),
             "graphics" if ["auto", "gpu", "cpu"].contains(&s) => json!(s),
             "graphics" => return Err("graphics is auto, gpu or cpu".into()),
+            "game" if ["auto", "on", "off"].contains(&s) => json!(s),
+            "game" => return Err("game is auto, on or off".into()),
+            "keys" if ["moba", "racing", "rpg"].contains(&s) => json!(s),
+            "keys" => return Err("keys is moba, racing or rpg".into()),
             "dpi" => number(72, 960)?,
             "fps" => number(1, 240)?,
             "memory" => number(20, 65536)?,
-            "network" | "restart" => json!(x.as_bool().or_else(|| s.parse().ok()).ok_or_else(|| format!("{k} is true or false"))?),
+            "network" | "restart" | "landscape" => json!(x.as_bool().or_else(|| s.parse().ok()).ok_or_else(|| format!("{k} is true or false"))?),
             "note" => json!(s.chars().take(200).collect::<String>()),
             _ => return Err(format!("there is no setting \"{k}\"")),
         };
@@ -203,11 +207,13 @@ impl Home {
         let f = fs::File::create(&log).map_err(e(&log))?;
         let mut k = Command::new(&self.engine);
         k.arg("--sys").arg(&self.image).arg("--data").arg(p.join("data")).arg("--no-stats").args(["--log", "5"]);
-        for (o, key) in [("--serve", "screen"), ("--adb", "adb"), ("--proxy", "proxy"), ("--size", "size"), ("--dpi", "dpi"), ("--locale", "locale"), ("--gl", "graphics"), ("--fps", "fps"), ("--budget", "memory")] {
+        for (o, key) in [("--serve", "screen"), ("--adb", "adb"), ("--proxy", "proxy"), ("--size", "size"), ("--dpi", "dpi"), ("--locale", "locale"), ("--gl", "graphics"), ("--fps", "fps"), ("--budget", "memory"), ("--keymap", "keys")] {
             let v = &c[key];
             if !v.is_null() { k.arg(o).arg(v.as_str().map_or_else(|| v.to_string(), String::from)); }
         }
         k.arg(if c["network"] == json!(false) { "--offline" } else { "--net" });
+        match c["game"].as_str() { Some("on") => { k.arg("--game"); } Some("off") => { k.arg("--no-game"); } _ => {} }
+        if c["landscape"] == json!(true) { k.arg("--force-landscape"); }
         k.stdin(Stdio::null()).stdout(f.try_clone().map_err(e(&log))?).stderr(f).current_dir(&p);
         os::detach(&mut k);
         let mut child = k.spawn().map_err(|x| format!("{}: {x}", self.engine.display()))?;
@@ -332,7 +338,7 @@ mod tests {
     }
     #[test]
     fn settings() {
-        assert!(checked(&json!({ "size": "720x1280", "dpi": "320", "proxy": "http://a:b@c:1", "network": false, "note": "" })).is_ok());
-        for v in [json!({ "size": "big" }), json!({ "proxy": "--app" }), json!({ "proxy": "socks5://h:1" }), json!({ "proxy": "http://h" }), json!({ "dpi": 1 }), json!({ "args": "x" }), json!({ "graphics": "x" })] { assert!(checked(&v).is_err(), "{v}"); }
+        assert!(checked(&json!({ "size": "720x1280", "dpi": "320", "proxy": "http://a:b@c:1", "network": false, "note": "", "game": "on", "keys": "rpg", "landscape": "true" })).is_ok());
+        for v in [json!({ "size": "big" }), json!({ "proxy": "--app" }), json!({ "proxy": "socks5://h:1" }), json!({ "proxy": "http://h" }), json!({ "dpi": 1 }), json!({ "args": "x" }), json!({ "graphics": "x" }), json!({ "game": "yes" }), json!({ "keys": "--app" }), json!({ "landscape": "x" })] { assert!(checked(&v).is_err(), "{v}"); }
     }
 }

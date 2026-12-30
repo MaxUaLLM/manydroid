@@ -16,7 +16,7 @@ jobs:
       - run: python3 tests/lang.py
       - run: '[ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "v$(sed -n ''s/^version = "\(.*\)"/\1/p'' manager/Cargo.toml)" ]'
       - run: bash tools/package.sh out linux windows
-        env: { PROFILE: "${{ github.ref_type == 'tag' && 'release' || 'quick' }}" }
+        env: { STRICT: 1, PROFILE: "${{ github.ref_type == 'tag' && 'release' || 'quick' }}" }
       - run: cargo test --profile quick -p manydroid -p tinydroid -p tinydroid-core
       - uses: actions/upload-artifact@v4
         with: { name: manydroid-linux-x86_64, path: out/manydroid-linux-x86_64.tar.xz, compression-level: 0 }

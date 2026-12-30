@@ -9,6 +9,16 @@ if [ -z "$SYS" ]; then
   [ -d $C/image/system ] || { rm -rf $C/t; mkdir $C/t; tar -xJf $C/tinydroid-v0.11.5-linux-x86_64.tar.xz -C $C/t --strip-components=1 tinydroid-linux-x86_64/image; mv $C/t/image $C/image; rm -rf $C/t; }
   SYS=$C/image
 fi
+# our Java part goes into the image. That takes javac and two files of the Android SDK: ANDROID_HOME, or TOOLS as tools/dev/setup.sh fills it
+last() { ls -1d "$@" 2>/dev/null | sort -V | tail -n 1; }
+T=${TOOLS:-$HOME/tinydroid-tools}; D8=$(last $T/android-15/lib/d8.jar ${ANDROID_HOME:-/none}/build-tools/*/lib/d8.jar || true); JAR=$(last $T/android-11/android.jar ${ANDROID_HOME:-/none}/platforms/android-[0-9]*/android.jar || true)
+if command -v javac > /dev/null && [ -n "$D8" ] && [ -n "$JAR" ]; then
+  N=$C/image-ours; rm -rf $N; cp -a --reflink=auto "$SYS" $N; rm -f $N/system/framework/*.idx
+  python3 tools/dev/dexstub.py $C/fwstubs.jar $(ls -1 $N/system/framework/*.dex | grep -v '/tinydroid\.dex$')
+  BT=$(dirname $(dirname "$D8")) STUBS=$C/fwstubs.jar LIB=$JAR bash java/build.sh $PWD/$C/tinydroid.dex; python3 tools/arrange.py $C/tinydroid.dex
+  cp --remove-destination $C/tinydroid.dex $N/system/framework/
+  cargo build --profile $P -p tinydroid --no-default-features; python3 -I tools/dev/first.py target/$P/tinydroid $N; SYS=$N
+else echo "no javac or no Android SDK: this package has the Java part of Tinydroid 0.11.5, without what Manydroid has changed there"; [ -z "$STRICT" ] || exit 1; fi
 # the licence of the OpenJDK classes wants their source code beside every package
 get openjdk-classes-src.tar.gz c6f23102f8e894be9ecfd0fc13a8c9d0f859d808f8082d8f8955cdfde3dc98cd; cp $C/openjdk-classes-src.tar.gz $O/
 for s; do

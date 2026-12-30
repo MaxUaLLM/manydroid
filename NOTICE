@@ -10,6 +10,8 @@ others and stays under its own licence, for every use.
 
 Manydroid is a changed version of Tinydroid v0.11.5 (https://github.com/zhinea/tinydroid) and is not
 made or supported by its authors. It is under the same licence and only for noncommercial use.
+Parts of it, among them the ready sets of keys for games and the side bar, are by Witnull and come from
+droidgame (https://github.com/Witnull/droidgame), a changed version of Manydroid under the same licence.
 
 Tinydroid contains software and data of others and is delivered together with software and data of
 others. This file names them, with their copyright lines and their licences. A name in square
@@ -171,6 +173,14 @@ The program is the file tinydroid (Linux), the file whose name begins with tinyd
   libunwind and compiler-rt of LLVM, https://llvm.org
       Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT of LLVM
     Licence: [Apache-2.0] with the [LLVM-exception]; older parts [MIT]
+
+1.4  Icons
+----------
+
+  Lucide, https://lucide.dev (assets/icons, and the same drawings in host/src/serve.html)
+      Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
+        All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+    Licence: [ISC]; the parts from Feather: [MIT]
 
 
 ====================================================================================================

@@ -60,7 +60,7 @@ static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 fn skipped() -> u64 { SKIPPED.load(std::sync::atomic::Ordering::Relaxed) }
 impl Host for H {
     fn turned(&mut self, w: i32, h: i32) { match &mut self.view { View::Nowhere => {} View::Page(_, s) => *s = (w, h), #[cfg(windows)] View::Window => os::window::turned(w, h) } }
-    fn game(&mut self, on: bool) { os::game(on) }
+    fn game(&mut self, on: bool) { hands(on); os::game(on) }
     fn runs(&mut self, app: &str, version: &str, own: bool) { tally::runs(app, version, own) }
     fn crowd(&mut self, on: bool) { if on { os::crowd() } }
     fn ready(&mut self) -> bool { match &self.view { View::Nowhere => true, View::Page(w, _) => w.borrow().ready(), #[cfg(windows)] View::Window => os::window::ready() } }
@@ -207,6 +207,8 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --gl gpu|cpu     who draws OpenGL: the graphics card of this computer or the processor; auto: as it fits
   --game           mode for games for whatever runs: no limit for memory, 60 frames per second; --no-game: never. Without either it is on for games
   --landscape      hold the device lying, for apps that do not mind
+  --force-landscape  the same for all apps, also those that want to stand
+  --keymap NAME    keys for a kind of game: moba, racing or rpg. A map that was made for the app comes first
   --link ADDRESS   from the browser of this computer: an address for an app that waits for one (always the last option)
   --console        a shell of the device, for commands such as fps, rate, game, rotate, pm, am, input (help lists them)
   --size WxH --dpi N --locale id-ID --565
@@ -266,6 +268,9 @@ fn main() {
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
             "--landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); i -= 1; }
+            "--force-landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); o.cfg.props.push(("tinydroid.landscape".into(), "force".into())); i -= 1; }
+            "--keymap" if tinydroid_core::keymap::preset(&v).is_some() => o.cfg.props.push(("tinydroid.keymap".into(), v)),
+            "--keymap" => { eprintln!("--keymap {v}: there are moba, racing and rpg"); std::process::exit(2); }
             "--script" => o.script = v,
             "--sys" => o.sys = v,
             "--data" => o.data = v,
@@ -361,6 +366,15 @@ fn language(o: &Opt) -> String {
 }
 /// Does this line stand in the settings of the device?
 fn chosen(data: &str, line: &str) -> bool { disk::text(format!("{data}/data/system/prefs")).is_ok_and(|s| s.lines().any(|l| l == line)) }
+/// Nobody has said how many threads there may be
+static FREE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A game computes in several threads all the time: it gets more of them, and they stay. For ordinary apps that would only take processors away from other devices.
+fn hands(game: bool) {
+    use tinydroid_core::hands::{allow, When};
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if !FREE.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    if game && n >= 4 { allow(n.min(8), When::Always); } else { allow(n.min(4), When::Needed); }
+}
 /// TINYDROID_GC=<KiB>: collect after so much, and look at every reference. TINYDROID_SLICE=<units of work>: let a thread run only so far at a time.
 /// TINYDROID_STEPS=<microseconds>: mark old objects in steps of that length all the time, and mark everything once more at each end to see that nothing was missed.
 /// TINYDROID_HANDS=<n>: so many threads of this computer for native code at most, when it computes for long (as without it, but then there are up to four);
@@ -369,7 +383,7 @@ fn stress(m: &mut Machine, data: &str) {
     use tinydroid_core::hands::{allow, When};
     // the others take processors that somebody else may want: not all of them. A clock that only goes while this process works would not know what to say
     let n = if skipped() != 0 || chosen(data, "cores=1") { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(4) };
-    let (n, w) = match std::env::var("TINYDROID_HANDS") { Ok(v) => (v.trim_end_matches(['!', '+']).parse().unwrap_or(n), if v.ends_with('!') { When::Chance } else if v.ends_with('+') { When::Always } else { When::Needed }), Err(_) => (n, When::Needed) };
+    let (n, w) = match std::env::var("TINYDROID_HANDS") { Ok(v) => (v.trim_end_matches(['!', '+']).parse().unwrap_or(n), if v.ends_with('!') { When::Chance } else if v.ends_with('+') { When::Always } else { When::Needed }), Err(_) => { FREE.store(n > 1, std::sync::atomic::Ordering::Relaxed); (n, When::Needed) } };
     allow(n, w);
     if n > 1 { cold::aside(); }
     if let Ok(k) = std::env::var("TINYDROID_GC") { m.vm.heap.check = true; m.vm.heap.young_limit = k.parse::<u32>().unwrap_or(256) << 10; }
@@ -931,6 +945,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     // it has more pixels than usual, and for so many seconds, less those when it did, the card has not kept up
     let (mut behind, mut heavy) = (0u32, false);
     let mut close: Option<std::time::Instant> = None;
+    let mut muted = false;
     // what became of the app before this one
     let mut died = o.died.as_ref().map(|c| tr!("The app stopped while opening (code {0}).", c)).or_else(|| Some(match (o.rose?.0 == os::STUCK, o.open.is_some()) {
         (true, true) => tr!("The app got stuck and was opened again."), (true, false) => tr!("The app got stuck."),
@@ -998,6 +1013,32 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                     if card && w::most().map_or(false, |s| s.0 > o.cfg.w) { tinydroid_core::fw::sysui::toast(&mut m.vm, tr!("The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back."), 6000); }
                 }
                 Ask::Game(how) => m.game(how),
+                Ask::Keymap => m.tell("Ltinydroid/KeyEditor;", "toggle(Ljava/lang/String;)V", ""),
+                Ask::Mute => {
+                    muted = !muted;
+                    w::muted(muted);
+                }
+                Ask::Shot => {
+                    let mut px = m.grab();
+                    if px.is_none() {
+                        m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1));
+                        let end = std::time::Instant::now() + std::time::Duration::from_millis(250);
+                        while px.is_none() && std::time::Instant::now() < end {
+                            m.step(4_000_000);
+                            px = m.grab();
+                        }
+                    }
+                    if let Some(px) = px {
+                        let (sw, sh) = (m.size().0 as usize, m.size().1 as usize);
+                        let dir = format!("{}\\storage\\emulated\\0\\Pictures", o.data);
+                        let _ = std::fs::create_dir_all(&dir);
+                        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+                        let path = format!("{dir}\\Tinydroid-{ts}.png");
+                        let png = tinydroid_core::gfx::image::encode_png(sw, sh, false, &|x, y| px[y * sw + x]);
+                        let msg = if std::fs::write(&path, png).is_ok() { format!("Saved screenshot: Tinydroid-{ts}.png") } else { "Screenshot failed".into() };
+                        tinydroid_core::fw::sysui::toast(&mut m.vm, &msg, 3500);
+                    }
+                }
                 Ask::Net => { let on = !o.cfg.net; let _ = std::fs::write(format!("{}\\network", std::env::var("TINYDROID_DATA").unwrap_or_default()), if on { "1" } else { "0" }); go(&guest, &mut m, &mut adb) }
                 // an app in front gets the time to save, as if somebody had pressed Home
                 Ask::Close => { if guest.is_empty() || close.is_some() { end(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }
@@ -1009,7 +1050,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
         if close.is_some_and(|c| { let t = c.elapsed().as_millis(); t > 2500 || t > 250 && d > 80_000_000 }) { end(&mut m); }
         if m.vm.exit_code.is_some() { if close.is_some() { end(&mut m); } go("", &mut m, &mut adb); }
         w::pump(&mut m);
-        { let mut s = sound.borrow_mut(); if !s.pcm.is_empty() { os::sound::play(&s.pcm); s.pcm.clear(); } }
+        { let mut s = sound.borrow_mut(); if !s.pcm.is_empty() { if !muted { os::sound::play(&s.pcm); } s.pcm.clear(); } }
         let now = std::time::Instant::now();
         if now >= next && w::shown() && w::playing() && tinydroid_core::gl::host::who().is_some() {
             let (x, y) = m.size();
@@ -1021,7 +1062,10 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
             behind = if late * 2 > seen && seen < 56 { behind + 1 } else { behind.saturating_sub((seen > 0) as u32) };
             if behind == 30 && !heavy && x.min(y) > w::fit().0 { heavy = true; m.tell("Ltinydroid/Prefs;", "heavy(Ljava/lang/String;)V", &format!("{}{}", x.min(y), if os::battery().is_some() { " battery" } else { "" })); }
         }
-        if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); w::title(&format!("Tinydroid{}, {} MB RAM{}", if w::playing() { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); }
+        if now >= next {
+            next = now + std::time::Duration::from_secs(1);
+            let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); w::title(&format!("Tinydroid{}, {} MB RAM{}", if w::playing() { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) }));
+        }
         // messages wake this loop up, sockets do not: look often while somebody is connected
         let d = adb.as_mut().map_or(d, |a| { let t = a.pump(&mut m); if a.busy() { d.min(t).min(15_000_000) } else { d } });
         let d = talk.as_mut().map_or(d, |t| d.min(t.pump(&mut m)));

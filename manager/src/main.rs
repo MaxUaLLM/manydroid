@@ -15,7 +15,8 @@ const HELP: &str = "manydroid: many small Androids on one computer
   manydroid list                         all devices
   manydroid new 10 [--name test] [--from TEMPLATE] [size=720x1280 proxy=http://... ...]
   manydroid start|stop|delete WHO        delete asks first; --yes doesn't
-  manydroid set WHO key=value ...        size, dpi, locale, proxy, network, restart, graphics, fps, memory, note
+  manydroid set WHO key=value ...        size, dpi, locale, proxy, network, restart, graphics, game, landscape,
+                                         keys, fps, memory, note
   manydroid clone DEVICE [5] [--name copy]
   manydroid template DEVICE NAME         keep it as a template
   manydroid templates [delete NAME]

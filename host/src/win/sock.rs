@@ -20,7 +20,7 @@ pub fn open(udp: bool) -> Result<Sock, i32> {
         ioctlsocket(s, 0x8004_667eu32 as i32, &mut on);
         // when nobody listens at the other end of a datagram, Windows lets the next recvfrom fail, whomever that waits for
         // whoever asks something in two pieces would wait for the answer to the first one before the second goes out
-        if !udp { let on = 1i32; setsockopt(s, 6, 1, &on, 4); }
+        if !udp { let on = 1i32; setsockopt(s, 6, 1, &on, 4); setsockopt(s, 0xffff, 0x0008, &on, 4); }
         // (and Java's datagrams may always go to everybody in the network: that is how apps look for a server)
         if udp { let on = 1i32; setsockopt(s, 0xffff, 0x20, &on, 4); }
         if udp { let (off, mut n) = (0u32, 0); WSAIoctl(s, 0x9800_000c, &off as *const _ as *const _, 4, std::ptr::null_mut(), 0, &mut n, 0, 0); }

@@ -109,6 +109,8 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--game`, `--no-game` | game mode for everything, or for nothing |
 | `--gl gpu`, `cpu`, `auto` | who draws OpenGL |
 | `--landscape` | hold the device lying, for apps that do not mind |
+| `--force-landscape` | the same for all apps, also those that want to stand |
+| `--keymap NAME` | [keys for a kind of game](#game-mode-and-graphics): `moba`, `racing` or `rpg` |
 | `--size WxH`, `--dpi N` | another screen, for example `--size 1080x1920 --dpi 480` |
 | `--locale id-ID` | another language and country than that of the computer |
 | `--565` | 16-bit colours, which takes less memory |
@@ -161,13 +163,21 @@ The keyboard types into the text field that has the focus. If there is none, app
 
 ## Game mode and graphics
 
-Game mode removes the limit on memory, packs nothing, uses all cores for drawing and keeps 60 frames per second. It turns itself on for apps that declare themselves as games, that use a known engine (Unity, Cocos, Godot, libGDX, SDL and others) or that draw the whole screen with OpenGL, and it ends with the game. Settings, `--game` and `--no-game`, or `game on|off|auto` in the console override it.
+Game mode removes the limit on memory, packs nothing, uses all cores for drawing and keeps 60 frames per second. The native code of a game runs in up to eight threads all the time, and the game is told that it may use 1 GB for Java. Ordinary apps keep the small limits, so a shelf full of them stays small. It turns itself on for apps that declare themselves as games, that use a known engine (Unity, Cocos, Godot, libGDX, SDL and others) or that draw the whole screen with OpenGL, and it ends with the game. Settings, `--game` and `--no-game`, or `game on|off|auto` in the console override it.
 
 In game mode OpenGL is drawn by the graphics card, if its driver supports OpenGL 4.3 or OpenGL ES 3. Everything else uses a renderer of our own on the processor, because loading a driver can take hundreds of megabytes. Settings, `--gl`, or `gl gpu|cpu|auto` in the console override that. If a driver takes Tinydroid down, the next start uses the processor.
 
 From its second start on, a game that the graphics card draws has as many pixels as its window shows, up to 1920x1080. If the card cannot keep up with that for half a minute, the game gets fewer the next time.
 
 The graphics card has been tested with Mesa's software drivers, and little with real cards. If the window of a game stays black or flickers, turn off "Straight to the window" in Settings. If the picture is wrong, let the processor draw. A report with the name of the card helps.
+
+`--keymap` gives every app keys for a kind of game, at the places where such games mostly have their buttons. It is meant for the first try: a map that you make yourself with Ctrl+Shift+F9 comes first, and fits better.
+
+| | |
+|---|---|
+| `moba` | W, A, S and D are the stick on the left; J, K, L, U and Space are the buttons on the right |
+| `racing` | A and D steer at the lower corners; Space is the button above the right one |
+| `rpg` | 1 to 5 and Space are the row of buttons at the bottom |
 
 ## Web pages in apps
 

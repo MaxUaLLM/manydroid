@@ -1131,3 +1131,27 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+Show tools
+Tampilkan alat
+
+Hide tools
+Sembunyikan alat
+
+Mute
+Bisukan
+
+Unmute
+Bunyikan
+
+Screenshot
+Tangkapan layar
+
+Animations
+Animasi
+
+Volume up
+Naikkan volume
+
+Volume down
+Turunkan volume

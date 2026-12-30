@@ -17,6 +17,7 @@ pub mod page;
 pub mod sock;
 pub mod sound;
 pub mod web;
+mod svg;
 pub mod window;
 use api::*;
 use std::sync::atomic::*;
@@ -503,6 +504,12 @@ pub fn again(args: &[String]) -> ! {
 static JAVA: AtomicUsize = AtomicUsize::new(0);
 /// Where the Java heap is
 pub fn java() -> usize { JAVA.load(Ordering::Relaxed) }
+/// Notebooks with two graphics cards give a program that has these the big one (win/gpu.def)
+#[allow(non_upper_case_globals)]
+#[no_mangle] #[used] pub static NvOptimusEnablement: u32 = 1;
+#[allow(non_upper_case_globals)]
+#[no_mangle] #[used] pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
 /// The two calls that the core makes itself (heap.rs)
 #[no_mangle] extern "C" fn mmap(_: *mut u8, n: usize, _prot: i32, _flags: i32, _fd: i32, _off: i64) -> *mut u8 { match mem::own(n) { Ok(a) => { if java() == 0 { JAVA.store(a as usize, Ordering::Relaxed); } a as usize as *mut u8 } Err(_) => usize::MAX as *mut u8 } }
 #[no_mangle] extern "C" fn madvise(a: *mut u8, n: usize, k: i32) -> i32 { if k == 4 { crate::cold::dropped(a as usize, n); mem::discard(a as usize, n); } 0 }

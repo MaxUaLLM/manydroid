@@ -20,6 +20,8 @@ It is a fork of [Tinydroid](https://github.com/zhinea/tinydroid), which runs And
 
 **One MCP server for the whole shelf.** An agent can create devices, install apps, read the screen as text, tap by label, type, and look at pictures when text is not enough.
 
+**A mode for games.** It turns itself on when you open one: more memory, more threads, the graphics card for drawing. Other devices stay as small as they were. WASD and the rest of the keyboard press the buttons on the screen: take a ready set for a MOBA, a racing game or an RPG, or put the keys where you want them. [Game mode](docs/usage.md#game-mode-and-graphics)
+
 ## Install
 
 You need 64-bit Linux with glibc 2.35 or newer, or Windows 10 (1803) or newer.
@@ -100,7 +102,7 @@ What Tinydroid can and cannot do holds here as well: [its list of 368 apps](docs
 
 ## Whose work this is
 
-The hard part, an Android runtime in 50 MB, is the work of [the Tinydroid authors](https://github.com/zhinea/tinydroid). They limited it to one device and to apps under development on purpose, and they have nothing to do with this fork: please do not send them its bugs. If Manydroid is useful to you, [sponsor them](https://github.com/sponsors/zhinea).
+The hard part, an Android runtime in 50 MB, is the work of [the Tinydroid authors](https://github.com/zhinea/tinydroid). They limited it to one device and to apps under development on purpose, and they have nothing to do with this fork: please do not send them its bugs. The ready sets of keys, the side bar and much of the tuning for games come from [droidgame](https://github.com/Witnull/droidgame) by Witnull. If Manydroid is useful to you, [sponsor them](https://github.com/sponsors/zhinea).
 
 Several devices are for testing, for keeping accounts of your own apart, for research and for play. What you do with them is between you and the services you use; many ban accounts for automation.
 

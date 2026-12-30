@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # many.py <folder> <app.apk>: many devices at once, from outside, on Linux and on Windows. In the folder are manydroid, tinydroid and image, as in a package (tools/package.sh); the app is a
 # released one, which is not debuggable: that of the tests is https://f-droid.org/packages/org.billthefarmer.editor/. It needs Python and nothing else. WINE=wine runs the Windows programs on Linux.
-import json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request
 at, apk = map(os.path.abspath, sys.argv[1:3]); wine = os.environ.get('WINE'); win = os.name == 'nt' or bool(wine); APP = 'org.billthefarmer.editor'
 run = [wine] if wine else []; exe = lambda n: [*run, os.path.join(at, n + ('.exe' if win else ''))]
 home = tempfile.mkdtemp(prefix='many-', dir=os.environ.get('MANY_TMP')); env = dict(os.environ, MANYDROID_HOME=home, TINYDROID_GL='cpu'); good = bad = 0; ui = None; extra = []
@@ -33,6 +33,7 @@ def tool(name, **a):
     if v.get('isError'): return 'error: ' + t['text']
     try: return json.loads(t['text'])
     except (KeyError, ValueError): return t.get('text', t)
+def size(p): b = base64.b64decode(p['data']); return struct.unpack('>II', b[16:24])
 def engine(*a): p = subprocess.Popen([*exe('tinydroid'), '--sys', os.path.join(at, 'image'), '--serve', '0', '--no-stats', *a], cwd=home, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); extra.append(p); return p
 def end(p):
     if os.name == 'nt': subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
@@ -78,6 +79,11 @@ try:
         tool('open_app', devices='a-1,b-1', app=APP) if i % 2 else tool('press_key', devices='a-1,b-1', key='home'); r = str(tool('shell', devices='a-1,b-1', command=f'echo {i} > /sdcard/n; cat /sdcard/n'))
         if r != f'a-1: {i}\nb-1: {i}': bad_ones.append(r)
     ok('no command is lost while the app changes', not bad_ones, bad_ones)
+    # ---- for games ----
+    r = m('new', '1', '--name', 'play', 'size=480x800', 'game=on', 'landscape=true', 'keys=moba'); m('start', 'play-1'); tool('install_app', devices='play-1', file=apk); tool('open_app', devices='play-1', app=APP); time.sleep(1)
+    r = str(tool('shell', devices='play-1', command='getprop ro.config.low_ram; getprop dalvik.vm.heapsize; getprop tinydroid.keymap')); ok('mode for games, for an app that is none', all(x in r for x in ('false', '1024m', 'moba')), r)
+    p = tool('screenshot', device='play-1'); ok('always landscape', size(p) == (800, 480), size(p))
+    r = str(tool('shell', devices='a-1', command='getprop ro.config.low_ram; getprop dalvik.vm.heapsize')); ok('the others stay small', 'true' in r and '64m' in r, r); m('delete', 'play-1', '--yes')
     # ---- one that falls over ----
     if not wine:
         m('set', 'a-2', 'restart=true'); pid = json.load(open(os.path.join(home, 'devices', 'a-2', 'run.json')))['pid']

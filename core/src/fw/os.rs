@@ -291,9 +291,9 @@ pub fn game(vm: &mut Vm, on: bool) {
     vm.ext.fw.game = on;
     vm.ext.fw.ram_mb = if on { 4096 } else { 512 };
     // the collector comes less often: it costs as much as there is that lives, not as there is garbage
-    if !vm.heap.check { vm.heap.young_limit = if on { 8 << 20 } else { 1536 << 10 }; }
+    if !vm.heap.check { vm.heap.young_limit = if on { 16 << 20 } else { 1536 << 10 }; }
     // for apps that choose by these how good a picture they can afford
-    for (k, v) in [("ro.config.low_ram", if on { "false" } else { "true" }), ("dalvik.vm.heapsize", if on { "512m" } else { "64m" }), ("dalvik.vm.heapgrowthlimit", if on { "256m" } else { "64m" })] { set_prop(vm, k, v); }
+    for (k, v) in [("ro.config.low_ram", if on { "false" } else { "true" }), ("dalvik.vm.heapsize", if on { "1024m" } else { "64m" }), ("dalvik.vm.heapgrowthlimit", if on { "512m" } else { "64m" })] { set_prop(vm, k, v); }
     #[cfg(target_arch = "x86_64")]
     crate::a64::jit::game(on);
     crate::gl::pool::game(on);

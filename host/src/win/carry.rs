@@ -49,7 +49,7 @@ impl Parts {
 /// What is to be copied: these parts of the device's picture, which lies at `at` in the window. `cut`: something in the window lies over it. `whole`: at once, even if
 /// it has to be scaled and that takes more memory.
 #[derive(Clone, Copy)]
-pub struct Job { pub wnd: H, pub parts: Parts, pub at: Rect, pub cut: Rect, pub whole: bool }
+pub struct Job { pub wnd: H, pub parts: Parts, pub at: Rect, pub cut: [Rect; 2], pub whole: bool }
 
 // whoever draws may write to a sheet as long as there is no job for it, and have the rest while there is none at all (`rest`)
 static mut SHEETS: [Sheet; 2] = [Sheet::NONE; 2];
@@ -122,7 +122,7 @@ pub fn small(j: &Job, dev: (i32, i32), part: &IRect, px: &[u8], stride: usize) {
         for (y, l) in px.chunks_exact(stride).take(part.h() as usize).enumerate() { line(l, (STRIP.px + y * dev.0 as usize * 4) as *mut u8, part.w() as usize); }
         let dc = GetDC(j.wnd);
         if dc == 0 { return; }
-        if j.cut.r > j.cut.l { ExcludeClipRect(dc, j.cut.l, j.cut.t, j.cut.r, j.cut.b); }
+        for c in j.cut { if c.r > c.l && c.b > c.t { ExcludeClipRect(dc, c.l, c.t, c.r, c.b); } }
         BitBlt(dc, j.at.l + part.l, j.at.t + part.t, part.w(), part.h(), STRIP.dc, 0, 0, COPY);
         // the next lines go to the same place in memory
         GdiFlush();
@@ -189,7 +189,7 @@ pub fn paint(dc: H, j: &Job) { rest(); unsafe { put(dc, j, NOW); GdiFlush(); } }
 unsafe fn put(dc: H, j: &Job, sheet: usize) {
     let (s, a) = (&SHEETS[sheet], j.at);
     if s.px == 0 { return; }
-    if j.cut.r > j.cut.l { ExcludeClipRect(dc, j.cut.l, j.cut.t, j.cut.r, j.cut.b); }
+    for c in j.cut { if c.r > c.l && c.b > c.t { ExcludeClipRect(dc, c.l, c.t, c.r, c.b); } }
     if a.r - a.l <= 0 || a.b - a.t <= 0 { return; }
     for p in j.parts.all() { one(dc, j, sheet, p.sect(&IRect::new(0, 0, s.w, s.h))); }
 }

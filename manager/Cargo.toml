@@ -1,6 +1,6 @@
 [package]
 name = "manydroid"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 description = "Many small Androids on one computer: a manager in the browser, a command line and an MCP server"

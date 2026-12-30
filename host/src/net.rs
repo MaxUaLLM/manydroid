@@ -35,7 +35,7 @@ pub fn proxy(p: &str) -> Option<(String, u16, String)> {
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
 #[derive(Default)]
-pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16, String)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
+pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16, String)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* what was asked for in the last minute, and since when it is known */ dns_cache: HashMap<String, (Vec<Vec<u8>>, std::time::Instant)>, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
 impl Net {
     pub fn new(on: bool, proxy: Option<String>) -> Net {
         let p = proxy.as_deref().and_then(self::proxy);
@@ -53,9 +53,20 @@ impl Net {
         self.busy();
         if self.proxy.is_some() { let i = self.names.iter().position(|n| n == h).unwrap_or_else(|| { self.names.push(h.into()); self.names.len() - 1 }) + 1; return Ok(vec![vec![198, 18, (i >> 8) as u8, i as u8]]); }
         sock::answers();
+        if let Some((v, at)) = self.dns_cache.get(h) {
+            let ttl = if v.is_empty() { 3 } else { 60 };
+            if at.elapsed().as_secs() < ttl { return if v.is_empty() { Err(2) } else { Ok(v.clone()) }; }
+        }
         let mut d = self.dns.lock().unwrap();
         match d.get(h) {
-            Some(Some(v)) => { let v = v.clone(); d.remove(h); if v.is_empty() { Err(2) } else { Ok(v) } }
+            Some(Some(v)) => {
+                let v = v.clone();
+                d.remove(h);
+                drop(d);
+                if self.dns_cache.len() >= 256 { self.dns_cache.retain(|_, (r, t)| t.elapsed().as_secs() < if r.is_empty() { 3 } else { 60 }); }
+                self.dns_cache.insert(h.into(), (v.clone(), std::time::Instant::now()));
+                if v.is_empty() { Err(2) } else { Ok(v) }
+            }
             Some(None) => Err(EAGAIN),
             // the answer may come at once, and wants to write down what it is
             None => { d.insert(h.into(), None); drop(d); let (n, t) = (h.to_string(), self.dns.clone()); sock::lookup(h, move |r| { t.lock().unwrap().insert(n, Some(r)); }); Err(EAGAIN) }
@@ -156,7 +167,12 @@ impl Net {
         match s.st { St::Dead(_) => return 0x1d, St::New if !s.udp => return 0x14, St::Connecting | St::Asking(_) => return 0, _ => {} }
         sock::ready(s.fd) | !s.mail.is_empty() as u16
     }
-    pub fn error(&mut self, h: i32) -> i32 { match self.s(h) { Ok(S { st: St::Dead(e), .. }) => *e, Ok(_) => 0, Err(e) => e } }
+    pub fn error(&mut self, h: i32) -> i32 {
+        match self.s(h) {
+            Ok(s) => { s.go(); if let St::Dead(e) = s.st { e } else { 0 } }
+            Err(e) => e,
+        }
+    }
     pub fn avail(&mut self, h: i32) -> usize { match self.s(h) { Ok(s) => { if let Some(m) = s.mail.front() { return m.1.len(); } s.go(); if s.udp || s.st == St::Open { sock::avail(s.fd) } else { 0 } } Err(_) => 0 } }
     pub fn udp(&mut self, h: i32) -> bool { self.s(h).map_or(false, |s| s.udp) }
     pub fn name(&mut self, h: i32, peer: bool) -> Option<(Vec<u8>, u16)> {
@@ -268,5 +284,16 @@ mod tests {
         let from = std::time::Instant::now(); while let Err(e) = n.connect(h, &ip, 443) { assert!(e == EINPROGRESS && from.elapsed().as_secs() < 5, "{e}"); std::thread::sleep(std::time::Duration::from_millis(5)); }
         n.send(h, b"hello", None).unwrap(); let (q, d) = t.join().unwrap();
         assert_eq!((&q[..], &d[..]), ("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\nProxy-Authorization: Basic bWU6c2VjcmV0\r\n\r\n", &b"hello"[..]));
+    }
+    #[test]
+    fn dns_cache_reuses_and_expires() {
+        let mut n = Net::new(true, None);
+        assert_eq!(n.resolve("localhost"), Ok(vec![vec![127, 0, 0, 1]]));
+        n.dns_cache.insert("cached.test".into(), (vec![vec![1, 2, 3, 4]], std::time::Instant::now()));
+        assert_eq!(n.resolve("cached.test"), Ok(vec![vec![1, 2, 3, 4]]));
+        n.dns_cache.insert("neg.test".into(), (vec![], std::time::Instant::now()));
+        assert_eq!(n.resolve("neg.test"), Err(2));
+        n.dns_cache.insert("expired.test".into(), (vec![vec![5, 6, 7, 8]], std::time::Instant::now() - std::time::Duration::from_secs(61)));
+        assert_eq!(n.resolve("expired.test"), Err(EAGAIN));
     }
 }

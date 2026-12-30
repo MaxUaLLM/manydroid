@@ -360,7 +360,7 @@ fn named_hosts(vm: &mut Vm, c: &mut Ctx, o: usize) -> NRes {
     let (flags, fam, ty, proto) = (at(0), at(4), at(8), at(12));
     if h.is_empty() && s.is_empty() { return Ok(8); } // EAI_NONAME
     if ![UNSPEC, INET, INET6].contains(&fam) { return Ok(5); } // EAI_FAMILY
-    let port: u16 = match s.parse() { Ok(p) => p, Err(_) if s.is_empty() => 0, Err(_) if flags & 8 != 0 => return Ok(8), Err(_) => match s.as_str() { "https" => 443, "http" => 80, "domain" => 53, "ftp" => 21, "smtp" => 25, "imap" => 143, "imaps" => 993, "pop3" => 110, "ntp" => 123, "ssh" => 22, _ => return Ok(9) } };
+    let port: u16 = match s.parse() { Ok(p) => p, Err(_) if s.is_empty() => 0, Err(_) if flags & 8 != 0 => return Ok(8), Err(_) => match s.as_str() { "https" | "wss" => 443, "http" | "ws" => 80, "domain" => 53, "ftp" => 21, "smtp" => 25, "imap" => 143, "imaps" => 993, "pop3" => 110, "ntp" => 123, "ssh" => 22, _ => return Ok(9) } };
     let mut scope = 0;
     let ips: Vec<Vec<u8>> = if h.is_empty() {
         let any = flags & 1 != 0;
@@ -371,8 +371,11 @@ fn named_hosts(vm: &mut Vm, c: &mut Ctx, o: usize) -> NRes {
     } else if let Some((a, i)) = crate::natives::io::numeric(&h) { if fam == if a.len() == 4 { INET6 } else { INET } { return Ok(8); } scope = i; vec![a] }
     else if flags & 4 != 0 { return Ok(8); } // only a number would have done
     else if h == "localhost" { if fam == INET6 { vec![std::net::Ipv6Addr::LOCALHOST.octets().to_vec()] } else { vec![vec![127, 0, 0, 1]] } }
-    else if fam == INET6 { return Ok(7); } // EAI_NODATA
-    else { match crate::natives::io::resolve(vm, &h) { Ok(v) => v, Err(11) => return Err(crate::natives::io::look_again(vm, u64::MAX)), Err(_) => vec![] } };
+    else if fam == INET6 && flags & 0x800 == 0 { return Ok(7); }
+    else {
+        let res = match crate::natives::io::resolve(vm, &h) { Ok(v) => v, Err(11) => return Err(crate::natives::io::look_again(vm, u64::MAX)), Err(_) => vec![] };
+        if fam == INET6 { res.into_iter().filter(|a| a.len() == 4).map(|a| vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, a[0], a[1], a[2], a[3]]).collect() } else { res }
+    };
     // who does not say what kind of socket he wants gets an entry for each
     let kinds: Vec<(u32, u32)> = match (ty, proto) { (0, 0) => vec![(1, 6), (2, 17)], (0, 17) => vec![(2, 17)], (0, p) => vec![(1, p)], (1, 0) => vec![(1, 6)], (2, 0) => vec![(2, 17)], k => vec![k] };
     let all: Vec<_> = ips.iter().filter(|i| i.len() == 4 || i.len() == 16).flat_map(|i| kinds.iter().map(move |k| (i, *k))).collect();
@@ -507,9 +510,19 @@ const SHORT: &[(&str, Leaf)] = &[
     ("memcmp", |c| { let n = c.x[2]; if n == 0 { return Some(0); } if !ok(c.x[0]) || !ok(c.x[1]) { return None; } time(c, n); Some(b(c.x[0], n).cmp(b(c.x[1], n)) as i8 as i64 as u64) }),
     ("memchr", |c| { let (p, v, n) = (c.x[0], c.x[1], c.x[2]); if n == 0 { return Some(0); } if !ok(p) { return None; } Some(find(p, v as u8, n)) }),
     ("strlen", |c| if ok(c.x[0]) { Some(len(c.x[0])) } else { None }),
+    ("strnlen", |c| if ok(c.x[0]) { Some(len(c.x[0]).min(c.x[1])) } else { None }),
     ("strcmp", |c| if ok(c.x[0]) && ok(c.x[1]) { Some(order(c.x[0], c.x[1], u64::MAX)) } else { None }),
     ("strncmp", |c| if c.x[2] == 0 { Some(0) } else if ok(c.x[0]) && ok(c.x[1]) { Some(order(c.x[0], c.x[1], c.x[2])) } else { None }),
     ("strchr", |c| { let (p, v) = (c.x[0], c.x[1] as u8); if !ok(p) { return None; } Some(find(p, v, len(p) + 1)) }),
+    ("__system_property_serial", |_| Some(0)),
+    ("__system_property_area_serial", |_| Some(0)),
+    ("u_charType_android", |c| Some(uchar::value(c.x[0] as u32, 0x1005) as u64)),
+    ("u_hasBinaryProperty_android", |c| Some(uchar::value(c.x[0] as u32, c.x[1] as u32) as u64)),
+    ("u_getIntPropertyValue_android", |c| Some(uchar::value(c.x[0] as u32, c.x[1] as u32) as u64)),
+    ("u_isdigit_android", |c| Some((uchar::kind(c.x[0] as u32) == 9) as u64)),
+    ("u_ispunct_android", |c| Some(matches!(uchar::kind(c.x[0] as u32), 20..=24 | 29 | 30) as u64)),
+    ("u_tolower_android", |c| Some(uchar::lower(c.x[0] as u32) as u64)),
+    ("u_toupper_android", |c| Some(uchar::upper(c.x[0] as u32) as u64)),
     ("malloc", |c| if c.x[0] < ghost::BIG as u64 { Some(g_alloc(c.x[0], 16)) } else { None }),
     ("free", |c| { if ghost::inside(c.x[0] as usize) { return None; } g_free(c.x[0]); Some(0) }),
     ("realloc", |c| { let (p, n) = (c.x[0], c.x[1]); if ghost::inside(p as usize) || n >= ghost::BIG as u64 { return None; } Some(re(p, n)) }),
@@ -576,6 +589,16 @@ pub fn patch_libc(_vm: &mut Vm) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_memory_protection_flags_exist() {
+        for n in ["ASharedMemory_create", "ASharedMemory_getSize", "ASharedMemory_setProt", "ASharedMemory_getProtectionFlags", "ASharedMemory_dupFromJava"] {
+            assert!(id(n).is_some(), "{n}");
+        }
+    }
+    #[test]
+    fn lock_free_short_leaves_registered() {
+        for (n, _) in SHORT { assert!(id(n).is_some(), "SHORT leaf {n} missing from registry"); }
+    }
     /// What native code of an app takes it gives back as it is: `strict` looks at every size. Blocks with an alignment of 128 and more had
     /// been given back smaller than they are, and the allocator on Windows stopped the program for that.
     #[test]

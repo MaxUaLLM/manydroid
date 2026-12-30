@@ -641,11 +641,37 @@ fn palette(c: &mut Context, a: &A) -> u64 {
 }
 /// Shaders that look at videos look at ordinary textures instead; the big OpenGL wants to be told that this is OpenGL ES.
 fn translate(s: &str, es: bool) -> Option<(String, Vec<String>)> {
-    let ext = s.contains("samplerExternalOES");
+    let ext = s.contains("samplerExternalOES") || s.contains("GL_OES_EGL_image_external");
     if !ext && (es || s.contains("#version")) { return None; }
     let mut o = String::with_capacity(s.len() + 16);
     if !es && !s.contains("#version") { o.push_str("#version 100\n#line 0\n"); }
-    for l in s.lines() { if !(l.trim_start().starts_with('#') && l.contains("GL_OES_EGL_image_external")) { o.push_str(l); } o.push('\n'); }
+    for l in s.lines() {
+        let t = l.trim_start();
+        if t.starts_with('#') && t.contains("GL_OES_EGL_image_external") {
+            let d = t[1..].trim_start();
+            if d.starts_with("extension") {
+                o.push('\n');
+                continue;
+            }
+            if d.starts_with("ifdef") {
+                o.push_str("#if 1\n");
+                continue;
+            }
+            if d.starts_with("ifndef") {
+                o.push_str("#if 0\n");
+                continue;
+            }
+            let mut r = l.replace("defined(GL_OES_EGL_image_external_essl3)", "1").replace("defined(GL_OES_EGL_image_external)", "1");
+            r = r.replace("defined (GL_OES_EGL_image_external_essl3)", "1").replace("defined (GL_OES_EGL_image_external)", "1");
+            r = r.replace("defined GL_OES_EGL_image_external_essl3", "1").replace("defined GL_OES_EGL_image_external", "1");
+            r = r.replace("GL_OES_EGL_image_external_essl3", "1").replace("GL_OES_EGL_image_external", "1");
+            o.push_str(&r);
+            o.push('\n');
+            continue;
+        }
+        o.push_str(l);
+        o.push('\n');
+    }
     let mut names = vec![];
     let word = |c: char| c.is_alphanumeric() || c == '_';
     for p in s.split("uniform").skip(1) {
@@ -761,3 +787,36 @@ static OWN: &[Named] = &[
     ("glGetProgramiv", |c, a| { if matches!(a.u(1), 0x8741) { w32(a.p(2), 0, 0); return 0; } pass(c, a) }), ("glGetProgramBinary", |c, _| c.fail(INVALID_OPERATION)), ("glShaderBinary", |c, _| c.fail(INVALID_ENUM)), ("glProgramParameteri", |c, a| if a.u(1) == 0x8257 { 0 } else { pass(c, a) }),
     ("glGetFixedv", |c, _| c.fail(INVALID_ENUM)), ("glClear", |c, a| pass(c, a)), ("glMaxShaderCompilerThreadsKHR", |_, _| 0),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::translate;
+
+    #[test]
+    fn translate_external_oes_preserves_preprocessor_balance() {
+        let cases = [
+            "#version 310 es\n#ifdef GL_OES_EGL_image_external_essl3\n#extension GL_OES_EGL_image_external_essl3 : require\n#else\n#extension GL_OES_EGL_image_external : require\n#endif\nuniform samplerExternalOES s0;\nvoid main(){}",
+            "#version 300 es\n#if defined(GL_OES_EGL_image_external_essl3)\n#extension GL_OES_EGL_image_external_essl3 : enable\n#elif defined(GL_OES_EGL_image_external)\n#extension GL_OES_EGL_image_external : enable\n#endif\nuniform samplerExternalOES uTex, uTex2;\nvoid main(){}",
+            "#ifndef GL_OES_EGL_image_external\n#error missing\n#endif\n#extension GL_OES_EGL_image_external : require\nuniform samplerExternalOES v;\nvoid main(){}",
+        ];
+        for src in cases {
+            for es in [true, false] {
+                let (out, names) = translate(src, es).expect("external shader must translate");
+                assert!(!out.contains("samplerExternalOES"));
+                assert!(!out.contains("GL_OES_EGL_image_external"));
+                assert!(!out.contains("#define GL_"));
+                assert!(!names.is_empty());
+                let mut depth = 0i32;
+                for l in out.lines() {
+                    let t = l.trim_start();
+                    if let Some(d) = t.strip_prefix('#').map(str::trim_start) {
+                        if d.starts_with("if") { depth += 1; }
+                        else if d.starts_with("else") || d.starts_with("elif") { assert!(depth > 0, "orphan else/elif in:\n{out}"); }
+                        else if d.starts_with("endif") { depth -= 1; assert!(depth >= 0, "orphan endif in:\n{out}"); }
+                    }
+                }
+                assert_eq!(depth, 0, "unbalanced preprocessor in:\n{out}");
+            }
+        }
+    }
+}

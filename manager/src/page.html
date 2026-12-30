@@ -97,7 +97,7 @@ body.drop main { outline: 4px dashed var(--go); outline-offset: -12px; }
   <label><input type="checkbox" id="same"><span data-t="Control together"></span></label>
   <span class="gap"></span><button id="del" class="risky" data-t="Delete"></button><button id="nobody" class="bare" data-t="Clear selection"></button>
 </div>
-<input type="file" id="file" accept=".apk,.xapk,.apks,.apkm" multiple hidden>
+<input type="file" id="file" accept=".apk,.xapk,.apks,.apkm,.apk+" multiple hidden>
 <div id="news" role="status" aria-live="polite" popover="manual" style="border:0;background:none;padding:0;inset:auto 20px 78px auto;margin:0"></div>
 
 <dialog id="make" aria-labelledby="makeh"><form>
@@ -112,7 +112,10 @@ body.drop main { outline: 4px dashed var(--go); outline-offset: -12px; }
     <div class="row"><label class="field"><span data-t="Pixel density"></span><input name="dpi" type="number" min="72" max="960" placeholder="320"></label>
     <label class="field"><span data-t="Frames per second"></span><input name="fps" type="number" min="1" max="240"></label>
     <label class="field"><span data-t="Memory for an app, MB"></span><input name="memory" type="number" min="20"></label>
-    <label class="field"><span data-t="Graphics"></span><select name="graphics"><option value="">auto</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select></label></div>
+    <label class="field"><span data-t="Graphics"></span><select name="graphics"><option value="">auto</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select></label>
+    <label class="field"><span data-t="Mode for games"></span><select name="game"><option value="">auto</option><option value="on" data-t="Always"></option><option value="off" data-t="Never"></option></select></label>
+    <label class="field"><span data-t="Keyboard for games"></span><select name="keys"><option value="" data-t="None"></option><option value="moba">MOBA</option><option value="racing" data-t="Racing"></option><option value="rpg">RPG</option></select></label></div>
+    <label class="check"><input type="checkbox" name="landscape"><span data-t="Always landscape"></span></label>
   </details>
   <label class="check"><input type="checkbox" name="network" checked><span data-t="Internet access"></span></label>
   <label class="check"><input type="checkbox" name="restart"><span data-t="Start again if it stops by itself"></span></label>
@@ -134,7 +137,7 @@ body.drop main { outline: 4px dashed var(--go); outline-offset: -12px; }
 <script>
 const RU = {
   'Size': 'Размер', 'Select all': 'Выбрать все', 'New devices': 'Новые копии', 'The shelf is empty': 'Полка пустая', 'Make one device or fifty. Each has its own apps, data and network settings, and they all run side by side.': 'Создайте одну копию или пятьдесят. У каждой свои приложения, данные и сеть, и работают они одновременно.',
-  'Start': 'Запустить', 'Stop': 'Остановить', 'Install app': 'Установить приложение', 'Settings': 'Настройки', 'Control together': 'Управлять всеми сразу', 'Delete': 'Удалить', 'Clear selection': 'Снять выбор', 'How many': 'Сколько', 'Name': 'Имя', 'From template': 'Из шаблона', 'Screen': 'Экран', 'Language': 'Язык', 'Proxy': 'Прокси', 'More settings': 'Ещё настройки', 'Pixel density': 'Плотность пикселей', 'Frames per second': 'Кадров в секунду', 'Memory for an app, MB': 'Память приложению, МБ', 'Graphics': 'Графика',
+  'Start': 'Запустить', 'Stop': 'Остановить', 'Install app': 'Установить приложение', 'Settings': 'Настройки', 'Control together': 'Управлять всеми сразу', 'Delete': 'Удалить', 'Clear selection': 'Снять выбор', 'How many': 'Сколько', 'Name': 'Имя', 'From template': 'Из шаблона', 'Screen': 'Экран', 'Language': 'Язык', 'Proxy': 'Прокси', 'More settings': 'Ещё настройки', 'Mode for games': 'Игровой режим', 'Always': 'Всегда', 'Never': 'Никогда', 'Keyboard for games': 'Клавиши для игр', 'None': 'Нет', 'Racing': 'Гонки', 'Always landscape': 'Всегда горизонтально', 'Pixel density': 'Плотность пикселей', 'Frames per second': 'Кадров в секунду', 'Memory for an app, MB': 'Память приложению, МБ', 'Graphics': 'Графика',
   'Internet access': 'Доступ в интернет', 'Start again if it stops by itself': 'Запускать снова, если упала', 'Start them right away': 'Сразу запустить', 'Cancel': 'Отмена', 'Back': 'Назад', 'Home': 'Домой', 'Save picture': 'Сохранить картинку', 'Clone': 'Клонировать', 'Save as template': 'Сделать шаблоном', 'Snapshots': 'Снимки', 'Save snapshot': 'Сделать снимок', 'Log': 'Журнал', 'Close': 'Закрыть',
   '{0} of {1} running, {2} MB': 'Работают {0} из {1}, {2} МБ', '{0} selected': 'Выбрано: {0}', 'Empty device': 'Пустая копия', 'Create': 'Создать', 'Save settings': 'Сохранить настройки', 'Settings of {0}': 'Настройки: {0}', 'Empty fields stay as they are. The settings count from the next start.': 'Пустые поля не меняются. Настройки подействуют со следующего запуска.', 'The settings count from the next start.': 'Настройки подействуют со следующего запуска.',
   'Off': 'Выключена', 'Stopped by itself. Open the log to see why.': 'Упала сама. Причина в журнале.', 'Waiting for a picture': 'Жду картинку', 'Open': 'Открыть', 'Created: {0}': 'Создано: {0}', 'Installed on {0}: {1}': 'Установлено на {0}: {1}', 'Installing {0} on {1}…': 'Ставлю {0} на {1}…', 'Delete {0}?': 'Удалить {0}?', 'Their apps, data and snapshots go too. This can\'t be undone.': 'Вместе с приложениями, данными и снимками. Вернуть будет нельзя.', 'Template name': 'Имя шаблона', 'Snapshot name': 'Имя снимка', 'How many copies': 'Сколько копий', 'The device restarts for a moment if it is running.': 'Если копия работает, она на секунду перезапустится.', 'Restore': 'Вернуть', 'Restore {0}?': 'Вернуть {0}?', 'What is on the device now will be replaced.': 'То, что сейчас на копии, заменится.', 'Saved': 'Сохранено', 'None yet': 'Пока нет', 'Select devices first, then drop the file.': 'Сначала выберите копии, потом бросайте файл.', 'Manydroid does not answer. Is it still running?': 'Manydroid не отвечает. Он ещё запущен?', 'Memory {0} MB, adb connect localhost:{1}': 'Память {0} МБ, adb connect localhost:{1}', 'Turned off. Start it to see its screen.': 'Выключена. Запустите, чтобы увидеть экран.', 'Delete this snapshot?': 'Удалить этот снимок?', 'Select {0}': 'Выбрать {0}',
@@ -222,7 +225,7 @@ for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.c
 for (const d of [$('#make'), $('#ask'), $('#big')]) d.onpointerdown = e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } };
 /** A form in a dialog: it closes when what it does has worked, and says what went wrong otherwise */
 function form(d, go) { const f = d.querySelector('form'), w = d.querySelector('.wrong'), b = f.querySelector('.end button:last-child'); w.textContent = ''; b.disabled = false; f.onsubmit = async e => { e.preventDefault(); b.disabled = true; w.textContent = ''; try { await go(f); d.close(); await refresh(); } catch (e) { w.textContent = e.message; } b.disabled = false; }; d.showModal(); }
-const KEYS = ['size', 'locale', 'proxy', 'dpi', 'fps', 'memory', 'graphics'];
+const KEYS = ['size', 'locale', 'proxy', 'dpi', 'fps', 'memory', 'graphics', 'game', 'keys'];
 function make(names) {
   const f = $('#make form'), one = names?.length === 1 ? find(names[0]).settings : null;
   f.reset(); $('#first').hidden = $('#temp').hidden = $('#now').hidden = !!names;
@@ -230,11 +233,11 @@ function make(names) {
   $('#makeh').textContent = names ? t('Settings of {0}', names.length > 3 ? names.length : names.join(', ')) : t('New devices'); $('#makego').textContent = t(names ? 'Save settings' : 'Create');
   $('#makep').hidden = !names; $('#makep').textContent = t(one ? 'The settings count from the next start.' : 'Empty fields stay as they are. The settings count from the next start.');
   f.elements.template.replaceChildren(new Option(t('Empty device'), ''), ...state.templates.map(x => new Option(x, x))); $('#temp').hidden ||= !state.templates.length;
-  for (const k of ['network', 'restart']) f.elements[k].indeterminate = !!names && !one;
-  if (one) { for (const k of KEYS) f.elements[k].value = one[k] ?? ''; f.elements.network.checked = one.network !== false; f.elements.restart.checked = !!one.restart; }
+  for (const k of ['network', 'restart', 'landscape']) f.elements[k].indeterminate = !!names && !one;
+  if (one) { for (const k of KEYS) f.elements[k].value = one[k] ?? ''; f.elements.network.checked = one.network !== false; f.elements.restart.checked = !!one.restart; f.elements.landscape.checked = !!one.landscape; }
   form($('#make'), async f => {
     const s = {}; for (const k of KEYS) { const v = f.elements[k].value.trim(); if (v || one) s[k] = v || null; }
-    for (const k of ['network', 'restart']) if (!f.elements[k].indeterminate) s[k] = f.elements[k].checked;
+    for (const k of ['network', 'restart', 'landscape']) if (!f.elements[k].indeterminate) s[k] = f.elements[k].checked;
     if (names) return partly(await call('configure_devices', { devices: names.join(','), settings: s }));
     if (!f.elements.template.value) for (const k in s) if (s[k] === null) delete s[k];
     const l = (await call('create_devices', { count: +f.elements.count.value, prefix: f.elements.prefix.value, template: f.elements.template.value || null, settings: s })).split('\n');

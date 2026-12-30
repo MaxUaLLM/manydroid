@@ -12,6 +12,9 @@ fn main() {
         let made = here && std::process::Command::new("windres").args(["tinydroid.rc", "-O", "coff", "-o", &own]).current_dir(&win).status().is_ok_and(|s| s.success());
         for f in ["rc", "ico", "manifest"] { println!("cargo:rerun-if-changed=win/tinydroid.{f}"); }
         println!("cargo:rustc-link-arg-bins={}", if made { own } else { format!("{win}/tinydroid.o") });
+        // two names that the drivers of notebooks look for: the big graphics card, please
+        println!("cargo:rerun-if-changed=win/gpu.def");
+        println!("cargo:rustc-link-arg-bins={win}/gpu.def");
     }
     println!("cargo:rerun-if-env-changed=TINYDROID_OWN");
     let own = std::env::var("TINYDROID_OWN").unwrap_or_default();

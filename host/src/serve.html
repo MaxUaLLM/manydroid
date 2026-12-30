@@ -1,23 +1,50 @@
 <!DOCTYPE html>
 <html lang="[[en]]"><head><meta charset="utf-8"><title>Tinydroid</title><meta name="viewport" content="width=device-width">
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;background:#0b2a6f;color:#fff;font:16px/1.5 system-ui,sans-serif}
-#p{background:#0a0f1c;border-radius:42px;padding:14px 14px 8px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}
-canvas{display:block;height:min(calc(100vh - 150px),960px);object-fit:contain;border-radius:28px;touch-action:none;outline:0;background:#0b2a6f}
-canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100vh - 150px) * var(--a)),1280px)}canvas:fullscreen{width:100vw;height:100vh;border-radius:0;background:#000}
-#k{display:grid;grid-template-columns:repeat(5,1fr)}#k button{height:46px;border:0;border-radius:12px;background:none;color:#dbe7ff;font:inherit;cursor:pointer}#k button:hover{background:#182443}
-#s select{margin-left:12px;padding:4px 8px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:8px;background:#0b1220;color:#dbe7ff;font:13px/1.4 system-ui,sans-serif}
+#p{display:grid;grid-template-columns:auto 36px;grid-template-rows:auto 32px;background:#0a0f1c;border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px #263245,0 24px 48px -16px #020612;transition:grid-template-columns .15s cubic-bezier(.2,.8,.2,1)}
+#p.fold{grid-template-columns:auto 18px}
+#p.no-anim,#p.no-anim *{transition:none!important}
+#p.fold #rt button:not(#tog){display:none}
+#p:fullscreen{width:100vw;height:100vh;border-radius:0;grid-template-columns:1fr;grid-template-rows:1fr}
+#p:fullscreen #k,#p:fullscreen #rt{position:fixed;opacity:0;transition:opacity .15s ease;z-index:2;background:#0a0f1ce6}
+#p:fullscreen #k{left:0;right:0;bottom:0;height:32px}#p:fullscreen #rt{top:0;right:0;bottom:32px;width:36px}
+#p:fullscreen #k:hover,#p:fullscreen #rt:hover{opacity:1}
+canvas{display:block;height:min(calc(100vh - 96px),920px);object-fit:contain;touch-action:none;outline:0;background:#0b1220}
+canvas.lie{height:auto;width:min(calc(100vw - 84px),calc((100vh - 96px) * var(--a)),1280px)}#p:fullscreen canvas{width:100vw;height:100vh}
+#k{grid-column:1 / -1;display:flex;justify-content:center;align-items:center;gap:6px;background:#0d1424;border-top:1px solid #263245}
+#rt{grid-column:2;grid-row:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 0;background:#0d1424;border-left:1px solid #263245}
+#rt hr{width:20px;height:1px;border:0;margin:2px 0;background:#263245}
+#k button,#rt button{width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:#dbe7ff;cursor:pointer;transition:background .12s ease,color .12s ease,transform .1s ease}
+#k button{width:48px;height:26px}#k button:hover,#rt button:hover{background:#243a5c;color:#fff}#k button:active,#rt button:active{background:#304d7a;transform:scale(.94)}#rt button.off{color:#66758f}
+#k svg,#rt svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#s{display:flex;align-items:center;gap:10px;color:#9fb4d8;font-size:12px}#s select{padding:3px 7px;border:1px solid #2c4373;border-radius:6px;background:#12203d;color:#fff;font:inherit}#s label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;user-select:none}#t,#fi{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}
 </style></head><body>
-<div id="p"><canvas id="c" tabindex="0"></canvas><input id="t" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button data-k="4">[[Back]]</button><button data-k="3">[[Home]]</button><button id="kb">[[Keyboard]]</button><button id="r">[[Rotate]]</button><button id="w">[[Full screen]]</button></div></div>
-<div id="s"><span id="m">[[Connecting]]</span><select id="f" aria-label="[[Frames per second]]"><option value="0">[[Dynamic FPS]]</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select></div>
+<div id="p"><canvas id="c" tabindex="0"></canvas><input id="t" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><input id="fi" type="file" accept=".apk,.xapk,.apks,.apkm,.apk+">
+<div id="rt">
+  <button id="tog" aria-label="[[Hide tools]]" title="[[Hide tools]]"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><hr>
+  <button id="apk" aria-label="[[Open APK]]" title="[[Open APK]]"><svg viewBox="0 0 24 24"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
+  <button id="km" aria-label="[[Keys for games]]" title="[[Keys for games]] (Ctrl+Shift+F9)"><svg viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5"/></svg></button>
+  <button id="r" aria-label="[[Rotate]]" title="[[Rotate]]"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+  <button id="kb" aria-label="[[Keyboard]]" title="[[Keyboard]]"><svg viewBox="0 0 24 24"><path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg></button>
+  <button id="mu" aria-label="[[Mute]]" title="[[Mute]]"><svg viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></button>
+  <button id="sh" aria-label="[[Screenshot]]" title="[[Screenshot]]"><svg viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></svg></button><hr>
+  <button id="mt" aria-label="[[Show FPS]]" title="[[Show FPS]]"><svg viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg></button>
+  <button id="w" aria-label="[[Full screen]]" title="[[Full screen]]"><svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
+</div>
+<div id="k">
+  <button data-k="4" aria-label="[[Back]]" title="[[Back]]"><svg viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+  <button data-k="3" aria-label="[[Home]]" title="[[Home]]"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg></button>
+</div></div>
+<div id="s"><span id="m">[[Connecting]]</span><select id="f" aria-label="[[Frames per second]]"><option value="0">[[Dynamic FPS]]</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select><label><input id="an" type="checkbox" checked>[[Animations]]</label></div>
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
 let ws, img, px, down = false, last = '', typing = false, half = false;
 const say = m => ws.readyState === 1 && ws.send(m);
-let ac, heard = 0;
+let ac, heard = 0, muted = false;
 const listen = () => { if (!ac) { ac = new AudioContext({ sampleRate: 48000 }); say('sound'); } if (ac.state === 'suspended') ac.resume(); };
 const hear = d => {   // 48 kHz, left and right in turn; pieces follow each other without a gap
-  if (!ac || ac.state !== 'running') return;
+  if (muted || !ac || ac.state !== 'running') return;
   const n = d.length / 2, b = ac.createBuffer(2, n, 48000), l = b.getChannelData(0), r = b.getChannelData(1), t = ac.currentTime;
   for (let i = 0; i < n; i++) { l[i] = d[2 * i] / 32768; r[i] = d[2 * i + 1] / 32768; }
   if (heard < t + .01) heard = t + .06; else if (heard > t + .4) return;
@@ -80,7 +107,16 @@ const ku = e => { const k = held.get(which(e)); if (k) { e.preventDefault(); hel
 const kd = e => { if (e.key === 'F10') { e.preventDefault(); say('meter'); return; } if (e.key === 'F9' && e.ctrlKey && e.shiftKey) { e.preventDefault(); if (!e.repeat) key(139, 0x3001); return; } if (e.metaKey || e.altKey || e.isComposing || e.ctrlKey && e.code !== 'ControlLeft') return; const k = held.get(which(e)) || code(e); if (k) { e.preventDefault(); held.set(which(e), k); say(`k 0 ${k} ${+e.shiftKey}`); $('t').value = last = ''; } else if (e.key.length === 1 && e.target !== $('t')) { e.preventDefault(); say('x ' + e.key); } };
 for (const x of [c, $('t')]) { x.addEventListener('keydown', kd); x.addEventListener('keyup', ku); x.addEventListener('blur', rest); }
 $('r').onclick = () => { say('turn'); c.focus(); };
-$('w').onclick = () => { c.requestFullscreen(); c.focus(); };
+$('w').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : $('p').requestFullscreen()); c.focus(); };
+document.addEventListener('fullscreenchange', () => { $('w').innerHTML = document.fullscreenElement ? '<svg viewBox="0 0 24 24"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>'; });
+$('tog').onclick = () => { $('p').classList.toggle('fold'); $('tog').innerHTML = $('p').classList.contains('fold') ? '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>' : '<svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>'; };
+$('apk').onclick = () => $('fi').click();
+$('fi').onchange = async e => { for (const f of [...e.target.files]) await put(f); e.target.value = ''; };
+$('km').onclick = () => { key(139, 0x3001); c.focus(); };
+$('mu').onclick = () => { muted = !muted; $('mu').classList.toggle('off', muted); $('mu').innerHTML = muted ? '<svg viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>'; c.focus(); };
+$('sh').onclick = () => { const a = document.createElement('a'); a.download = 'tinydroid-shot.png'; a.href = c.toDataURL('image/png'); a.click(); c.focus(); };
+$('mt').onclick = () => { say('meter'); c.focus(); };
+$('an').onchange = () => $('p').classList.toggle('no-anim', !$('an').checked);
 $('t').addEventListener('compositionstart', () => { half = true; last = $('t').value; say('c '); });
 $('t').addEventListener('compositionupdate', e => { if (half) say('c ' + e.data); });
 $('t').addEventListener('compositionend', e => { if (!half) return; half = false; say((e.data ? 'x ' : 'c ') + e.data); $('t').value = last = ''; });
