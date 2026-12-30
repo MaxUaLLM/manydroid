@@ -11,7 +11,7 @@ Unpack the archive for your system and start `manydroid`. The page opens at http
 Good to know before you start:
 
 - It is Android 11 without Google services, camera, Bluetooth and 32-bit libraries. Many banking apps and games with strong protection do not start.
-- 3D games may crash. [Roblox does on a Radeon Vega 8](https://github.com/MaxUaLLM/manydroid/issues/2), and that is not fixed yet.
+- 3D games may crash. [Roblox does on a Radeon Vega 8](https://github.com/MaxUaLLM/manydroid/issues/1), and that is not fixed yet.
 - The tests drive devices through the manager and its page. A device in a window of its own has not been tested on Windows.
 - The programs are not signed, so Windows may ask before it runs them the first time.
 
