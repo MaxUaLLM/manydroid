@@ -358,7 +358,7 @@ fn tip_text(i: i32, t: &State) -> String {
         1 => tr!("Home").into(),
         2 => if t.collapsed { "Show tools" } else { "Hide tools" }.into(),
         3 => tr!("Open APK").into(),
-        4 => "Keymap (Ctrl+Shift+F9)".into(),
+        4 => "Keymap".into(),
         5 => tr!("Rotate screen").into(),
         6 => if t.muted { "Unmute" } else { "Mute" }.into(),
         7 => "Screenshot".into(),
@@ -422,16 +422,20 @@ unsafe fn draw_bar(dc: H) {
         if !tip.is_empty() {
             let max_r = btn_rect(0).l - 6;
             if max_r > 48 {
+                let old = SelectObject(dc, t.font);
+                let wt = wide(&tip);
+                let mut m = Rect { l: 0, t: 0, r: max_r - 18, b: t.client.1 - bt };
+                DrawTextW(dc, wt.as_ptr(), -1, &mut m, 0x8420);
+                let pill_r = (18 + m.r).min(max_r);
                 let old_p = SelectObject(dc, npen);
                 let old_b = SelectObject(dc, lit);
-                RoundRect(dc, 6, bt + 4, max_r, t.client.1 - 4, 8, 8);
+                RoundRect(dc, 6, bt + 4, pill_r, t.client.1 - 4, 8, 8);
                 SelectObject(dc, old_b);
                 SelectObject(dc, old_p);
-                let old = SelectObject(dc, t.font);
                 SetBkMode(dc, 1);
                 SetTextColor(dc, LIGHT);
-                let mut tr = Rect { l: 12, t: bt + 2, r: max_r - 6, b: t.client.1 - 2 };
-                DrawTextW(dc, wide(&tip).as_ptr(), -1, &mut tr, 0x8024);
+                let mut tr = Rect { l: 12, t: bt + 2, r: pill_r - 6, b: t.client.1 - 2 };
+                DrawTextW(dc, wt.as_ptr(), -1, &mut tr, 0x8024);
                 SelectObject(dc, old);
             }
         }

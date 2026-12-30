@@ -1019,7 +1019,16 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                     w::muted(muted);
                 }
                 Ask::Shot => {
-                    if let Some(px) = m.grab() {
+                    let mut px = m.grab();
+                    if px.is_none() {
+                        m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1));
+                        let end = std::time::Instant::now() + std::time::Duration::from_millis(250);
+                        while px.is_none() && std::time::Instant::now() < end {
+                            m.step(4_000_000);
+                            px = m.grab();
+                        }
+                    }
+                    if let Some(px) = px {
                         let (sw, sh) = (m.size().0 as usize, m.size().1 as usize);
                         let dir = format!("{}\\storage\\emulated\\0\\Pictures", o.data);
                         let _ = std::fs::create_dir_all(&dir);
