@@ -176,6 +176,7 @@ extern "system" {
     pub fn ClientToScreen(w: H, p: *mut Point) -> i32;
     pub fn SetCursor(c: H) -> H;
 }
+#[repr(C)] pub struct LogBrush { pub style: u32, pub color: u32, pub hatch: usize }
 #[link(name = "gdi32")]
 extern "system" {
     pub fn CreateCompatibleDC(dc: H) -> H;
@@ -184,11 +185,11 @@ extern "system" {
     pub fn BitBlt(dc: H, x: i32, y: i32, w: i32, h: i32, from: H, sx: i32, sy: i32, op: u32) -> i32;
     pub fn GdiFlush() -> i32;
     pub fn CreateSolidBrush(c: u32) -> H;
-    pub fn CreatePen(style: i32, width: i32, c: u32) -> H;
+    pub fn ExtCreatePen(style: u32, width: u32, brush: *const LogBrush, n: u32, pat: *const u32) -> H;
     pub fn GetStockObject(i: i32) -> H;
     pub fn MoveToEx(dc: H, x: i32, y: i32, p: *mut Point) -> i32;
     pub fn LineTo(dc: H, x: i32, y: i32) -> i32;
-    pub fn Rectangle(dc: H, l: i32, t: i32, r: i32, b: i32) -> i32;
+    pub fn Arc(dc: H, l: i32, t: i32, r: i32, b: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> i32;
     pub fn RoundRect(dc: H, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> i32;
     pub fn Ellipse(dc: H, l: i32, t: i32, r: i32, b: i32) -> i32;
     pub fn Polygon(dc: H, p: *const Point, n: i32) -> i32;

@@ -17,7 +17,7 @@ struct State {
     input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
     whole: bool, need: Option<Instant>, came: Option<Instant>, alone: Option<Instant>, parts: carry::Parts, again: Rect,
     when: i64, about: bool,
-    net: bool, muted: bool, collapsed: bool, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
+    net: bool, muted: bool, collapsed: bool, anim: bool, side_anim: f32, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
     turn: Option<*mut dyn FnMut() -> u64>, helper: H, first: Option<Instant>, drawn: bool, next: H,
     place: Rect,
     big: bool, wish: bool, up: bool, back: Rect,
@@ -28,7 +28,7 @@ struct State {
 static mut S: State = State {
     wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 30, side: 36, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
-    net: true, muted: false, collapsed: false, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
+    net: true, muted: false, collapsed: false, anim: true, side_anim: 1.0, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
     big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
@@ -36,10 +36,13 @@ fn s() -> &'static mut State { unsafe { &mut S } }
 /// Its windows are told from those of other devices by the folder
 pub fn class() -> String { format!("Manydroid-{:016x}", super::one::mark()) }
 const STYLE: u32 = 0x02cf_0000; // a normal window; what lies in it is left alone (gl.rs)
-const DARK: u32 = 0x1c0f0a; // colours are 0xBBGGRR here
+const DARK: u32 = 0x1c0f0a;
 const LIGHT: u32 = 0xffe7db;
 const DIM: u32 = 0x8f7d6b;
-const LIT: u32 = 0x432418;
+const LIT: u32 = 0x5c3a24;
+const PRESS: u32 = 0x7a4d30;
+const SEP: u32 = 0x453226;
+const ANIM_TIMER: usize = 9;
 /// The successor shows itself: this process is not needed any more.
 const GONE: u32 = 0x8001;
 
@@ -117,7 +120,12 @@ pub fn open(w: i32, h: i32, net: bool) {
 }
 /// Where the bar begins. When the window fills the monitor there is none, unless the mouse asks for it at the lower edge.
 fn bar_top() -> i32 { let t = s(); t.client.1 - if t.big && !t.up { 0 } else { t.bar } }
-fn side_w() -> i32 { let t = s(); if t.big && !t.up { 0 } else if t.collapsed { (t.side * 2 / 5).max(14) } else { t.side } }
+fn side_w_for(side: i32, anim_pos: f32, big: bool, up: bool) -> i32 {
+    if big && !up { return 0; }
+    let min_w = (side / 2).max(18);
+    (min_w as f32 + (side - min_w) as f32 * anim_pos.clamp(0.0, 1.0)).round() as i32
+}
+fn side_w() -> i32 { let t = s(); side_w_for(t.side, t.side_anim, t.big, t.up) }
 fn side_left() -> i32 { let t = s(); t.client.0 - side_w() }
 /// The monitor that shows this window: all of it, or without the bar of tasks.
 unsafe fn monitor_of(w: H, all: bool) -> Rect { let mut i = [0i32; 10]; i[0] = 40; if GetMonitorInfoW(MonitorFromWindow(w, 2), i.as_mut_ptr()) == 0 { let mut a = Rect::default(); SystemParametersInfoW(0x30, 0, &mut a, 0); return a; } let k = if all { 1 } else { 5 }; Rect { l: i[k], t: i[k + 1], r: i[k + 2], b: i[k + 3] } }
@@ -317,21 +325,23 @@ const RATES: [u32; 5] = [0, 30, 60, 90, 120];
 pub fn middle(i: i32) -> i32 { match i { 0 => 33, 1 => 50, _ => 67 } }
 fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, i: i32) -> Rect {
     let bt = client.1 - if big && !up { 0 } else { bar };
-    let sw = if big && !up { 0 } else if collapsed { (side * 2 / 5).max(14) } else { side };
+    let sw = side_w_for(side, if collapsed { 0.0 } else { 1.0 }, big, up);
     let sl = client.0 - sw;
     if i < BOTTOM {
         if bt >= client.1 { return Rect::default(); }
-        let bw = (sl / 3).min(bar * 2).max(24);
+        let bw = (sl / 3).min(bar * 2).max(28);
         let x0 = (sl - bw * BOTTOM) / 2;
-        return Rect { l: x0 + i * bw, t: bt, r: x0 + (i + 1) * bw, b: client.1 };
+        return Rect { l: x0 + i * bw, t: bt + 1, r: x0 + (i + 1) * bw, b: client.1 };
     }
     if sw <= 0 { return Rect::default(); }
     let si = i - BOTTOM;
     if collapsed {
-        return if si == 0 { Rect { l: sl, t: 0, r: client.0, b: bt.min(bar * 2) } } else { Rect::default() };
+        return if si == 0 { Rect { l: sl + 1, t: 4, r: client.0, b: bt.min(bar * 2) } } else { Rect::default() };
     }
-    let bh = (side.min(bt / SIDE_BTNS.max(1))).max(20);
-    Rect { l: sl, t: si * bh, r: client.0, b: ((si + 1) * bh).min(bt) }
+    let bh = (side.min(bt / SIDE_BTNS.max(1))).max(24);
+    let gap = if si >= 6 { 8 } else if si >= 1 { 4 } else { 0 };
+    let top = si * bh + gap;
+    Rect { l: sl + 1, t: top, r: client.0, b: (top + bh).min(bt) }
 }
 fn btn_rect(i: i32) -> Rect { let t = s(); btn_rect_for(t.client, t.bar, t.side, t.collapsed, t.big, t.up, i) }
 fn hit_button(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, x: i32, y: i32) -> i32 {
@@ -362,77 +372,90 @@ fn tip_text(i: i32, t: &State) -> String {
 unsafe fn draw_icon(dc: H, id: i32, r: Rect, col: u32, t: &State) {
     let cx = (r.l + r.r) / 2;
     let cy = (r.t + r.b) / 2;
-    let sz = ((r.r - r.l).min(r.b - r.t) * 22 / 100).clamp(4, 7);
-    let pen = CreatePen(0, (sz / 4).max(1), col);
+    let sz = ((r.r - r.l).min(r.b - r.t) * 29 / 100).clamp(6, 9);
+    let pw = ((2 * t.bar) / 30).max(2) as u32;
+    let lb = LogBrush { style: 0, color: col, hatch: 0 };
+    let pen = ExtCreatePen(0x0001_0000, pw, &lb, 0, std::ptr::null());
+    let solid = CreateSolidBrush(col);
     let old_p = SelectObject(dc, pen);
     let old_b = SelectObject(dc, GetStockObject(5));
     let line = |x1: i32, y1: i32, x2: i32, y2: i32| { MoveToEx(dc, x1, y1, std::ptr::null_mut()); LineTo(dc, x2, y2); };
+    let dot = |x: i32, y: i32, rad: i32| { SelectObject(dc, solid); Ellipse(dc, x - rad, y - rad, x + rad + 1, y + rad + 1); SelectObject(dc, GetStockObject(5)); };
     match id {
-        0 => { line(cx + sz, cy, cx - sz, cy); line(cx - sz, cy, cx - sz / 4, cy - sz * 2 / 3); line(cx - sz, cy, cx - sz / 4, cy + sz * 2 / 3); }
-        1 => { Ellipse(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1); }
-        2 => { RoundRect(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1, 3, 3); }
+        0 => { line(cx + sz, cy, cx - sz + 1, cy); line(cx - sz + 1, cy, cx - sz / 4, cy - sz * 2 / 3); line(cx - sz + 1, cy, cx - sz / 4, cy + sz * 2 / 3); }
+        1 => { Ellipse(dc, cx - sz + 1, cy - sz + 1, cx + sz, cy + sz); }
+        2 => { RoundRect(dc, cx - sz + 1, cy - sz + 1, cx + sz, cy + sz, 4, 4); }
         3 => {
             let d = if t.collapsed { -1 } else { 1 };
-            line(cx - d * sz / 2, cy - sz * 2 / 3, cx + d * sz / 2, cy);
-            line(cx + d * sz / 2, cy, cx - d * sz / 2, cy + sz * 2 / 3);
+            let s = (sz * 2 / 3).max(4);
+            line(cx - d * s / 2, cy - s, cx + d * s / 2, cy);
+            line(cx + d * s / 2, cy, cx - d * s / 2, cy + s);
         }
         4 => {
-            Rectangle(dc, cx - sz, cy - sz / 2, cx + sz + 1, cy + sz);
-            line(cx - sz, cy - sz / 2, cx - sz / 2, cy - sz);
-            line(cx - sz / 2, cy - sz, cx, cy - sz / 2);
+            RoundRect(dc, cx - sz, cy - sz / 2, cx + sz + 1, cy + sz, 3, 3);
+            line(cx - sz + 1, cy - sz / 2, cx - sz / 2, cy - sz + 1);
+            line(cx - sz / 2, cy - sz + 1, cx, cy - sz + 1);
+            line(cx, cy - sz + 1, cx + sz / 4, cy - sz / 2);
         }
         5 => {
-            RoundRect(dc, cx - sz, cy - sz * 2 / 3, cx + sz + 1, cy + sz * 2 / 3 + 1, 3, 3);
-            line(cx - sz / 2, cy - 1, cx - sz / 2, cy + 2);
-            line(cx, cy - 1, cx, cy + 2);
-            line(cx + sz / 2, cy - 1, cx + sz / 2, cy + 2);
+            RoundRect(dc, cx - sz, cy - sz * 2 / 3, cx + sz + 1, cy + sz * 2 / 3 + 1, 5, 5);
+            line(cx - sz / 2 - 2, cy, cx - sz / 2 + 2, cy);
+            line(cx - sz / 2, cy - 2, cx - sz / 2, cy + 2);
+            dot(cx + sz / 3, cy - 1, 1);
+            dot(cx + sz * 2 / 3, cy + 1, 1);
         }
         6 => {
-            Ellipse(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1);
-            line(cx + sz - 2, cy - sz, cx + sz + 1, cy - sz / 3);
-            line(cx + sz + 1, cy - sz / 3, cx + sz / 2, cy - sz / 3);
+            Arc(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1, cx + 2, cy - sz, cx + sz, cy - 2);
+            line(cx + sz - 1, cy - sz + 1, cx + sz, cy - sz / 3);
+            line(cx + sz, cy - sz / 3, cx + sz / 3, cy - sz / 3);
         }
         7 => {
-            Rectangle(dc, cx - sz, cy - sz / 3, cx - sz / 3, cy + sz / 3 + 1);
-            line(cx - sz / 3, cy - sz / 3, cx + sz / 3, cy - sz * 3 / 4);
-            line(cx + sz / 3, cy - sz * 3 / 4, cx + sz / 3, cy + sz * 3 / 4);
-            line(cx + sz / 3, cy + sz * 3 / 4, cx - sz / 3, cy + sz / 3);
+            let pts = [Point { x: cx - sz, y: cy - sz / 3 }, Point { x: cx - sz / 3, y: cy - sz / 3 }, Point { x: cx + sz / 4, y: cy - sz * 3 / 4 }, Point { x: cx + sz / 4, y: cy + sz * 3 / 4 }, Point { x: cx - sz / 3, y: cy + sz / 3 }, Point { x: cx - sz, y: cy + sz / 3 }];
+            Polygon(dc, pts.as_ptr(), pts.len() as i32);
             if t.muted { line(cx + sz / 2, cy - sz / 2, cx + sz, cy + sz / 2); line(cx + sz, cy - sz / 2, cx + sz / 2, cy + sz / 2); }
-            else { line(cx + sz * 2 / 3, cy - sz / 2, cx + sz, cy); line(cx + sz, cy, cx + sz * 2 / 3, cy + sz / 2); }
+            else { Arc(dc, cx, cy - sz * 2 / 3, cx + sz, cy + sz * 2 / 3, cx + sz / 2, cy + sz / 2, cx + sz / 2, cy - sz / 2); }
         }
         8 => {
-            RoundRect(dc, cx - sz, cy - sz * 2 / 3, cx + sz + 1, cy + sz * 2 / 3 + 1, 3, 3);
-            Ellipse(dc, cx - sz / 2, cy - sz / 2, cx + sz / 2 + 1, cy + sz / 2 + 1);
+            RoundRect(dc, cx - sz, cy - sz / 2, cx + sz + 1, cy + sz * 3 / 4 + 1, 4, 4);
+            line(cx - sz / 3, cy - sz / 2, cx - sz / 5, cy - sz * 3 / 4);
+            line(cx - sz / 5, cy - sz * 3 / 4, cx + sz / 5, cy - sz * 3 / 4);
+            line(cx + sz / 5, cy - sz * 3 / 4, cx + sz / 3, cy - sz / 2);
+            Ellipse(dc, cx - sz / 2 + 1, cy - sz / 4, cx + sz / 2, cy + sz / 2 + 1);
         }
         9 => {
-            Ellipse(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1);
-            line(cx - sz, cy, cx + sz, cy);
-            line(cx, cy - sz, cx, cy + sz);
+            let by = cy + sz * 2 / 3;
+            dot(cx, by - 1, (pw as i32).max(2) - 1);
+            Arc(dc, cx - sz / 2, by - sz, cx + sz / 2 + 1, by + 1, cx + sz / 2, by - sz / 2, cx - sz / 2, by - sz / 2);
+            Arc(dc, cx - sz, by - sz * 2, cx + sz + 1, by + 2, cx + sz, by - sz, cx - sz, by - sz);
             if !t.net { line(cx - sz, cy - sz, cx + sz, cy + sz); }
         }
         10 => {
             line(cx - sz, cy - sz / 2, cx + sz, cy - sz / 2);
             line(cx - sz, cy + sz / 2, cx + sz, cy + sz / 2);
-            Rectangle(dc, cx - sz / 2, cy - sz, cx, cy);
-            Rectangle(dc, cx + sz / 4, cy, cx + sz * 3 / 4, cy + sz);
+            dot(cx - sz / 3, cy - sz / 2, 2);
+            dot(cx + sz / 3, cy + sz / 2, 2);
         }
         11 => {
-            line(cx - sz, cy - sz / 3, cx - sz, cy - sz); line(cx - sz, cy - sz, cx - sz / 3, cy - sz);
-            line(cx + sz / 3, cy - sz, cx + sz, cy - sz); line(cx + sz, cy - sz, cx + sz, cy - sz / 3);
-            line(cx - sz, cy + sz / 3, cx - sz, cy + sz); line(cx - sz, cy + sz, cx - sz / 3, cy + sz);
-            line(cx + sz / 3, cy + sz, cx + sz, cy + sz); line(cx + sz, cy + sz, cx + sz, cy + sz / 3);
+            let e = sz - 1;
+            let k = (sz / 2).max(3);
+            line(cx - e, cy - e + k, cx - e, cy - e); line(cx - e, cy - e, cx - e + k, cy - e);
+            line(cx + e - k, cy - e, cx + e, cy - e); line(cx + e, cy - e, cx + e, cy - e + k);
+            line(cx - e, cy + e - k, cx - e, cy + e); line(cx - e, cy + e, cx - e + k, cy + e);
+            line(cx + e - k, cy + e, cx + e, cy + e); line(cx + e, cy + e, cx + e, cy + e - k);
         }
         _ => {}
     }
     SelectObject(dc, old_b);
     SelectObject(dc, old_p);
+    DeleteObject(solid);
     DeleteObject(pen);
 }
 unsafe fn draw_bar(dc: H) {
     let t = s();
     let (bt, sl) = (bar_top(), side_left());
-    if t.font == 0 { t.font = CreateFontW(-(11 * t.bar / 30).max(9), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()); }
-    let (dark, lit, sep) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT), CreateSolidBrush(0x302018));
+    if t.font == 0 { t.font = CreateFontW(-(12 * t.bar / 30).max(10), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()); }
+    let (dark, lit, press, sep) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT), CreateSolidBrush(PRESS), CreateSolidBrush(SEP));
+    let npen = GetStockObject(8);
     if bt < t.client.1 {
         FillRect(dc, &Rect { l: 0, t: bt, r: t.client.0, b: t.client.1 }, dark);
         FillRect(dc, &Rect { l: 0, t: bt, r: t.client.0, b: bt + 1 }, sep);
@@ -440,27 +463,49 @@ unsafe fn draw_bar(dc: H) {
     if sl < t.client.0 {
         FillRect(dc, &Rect { l: sl, t: 0, r: t.client.0, b: bt }, dark);
         FillRect(dc, &Rect { l: sl, t: 0, r: sl + 1, b: bt }, sep);
+        if !t.collapsed && t.side_anim > 0.5 {
+            let r1 = btn_rect(BOTTOM);
+            let r6 = btn_rect(BOTTOM + 6);
+            if r1.b > 0 { FillRect(dc, &Rect { l: sl + 6, t: r1.b + 1, r: t.client.0 - 6, b: r1.b + 2 }, sep); }
+            if r6.t > 4 { FillRect(dc, &Rect { l: sl + 6, t: r6.t - 3, r: t.client.0 - 6, b: r6.t - 2 }, sep); }
+        }
     }
     for i in 0..(BOTTOM + SIDE_BTNS) {
         let r = btn_rect(i);
         if r.r <= r.l || r.b <= r.t { continue; }
-        if t.hover == i { FillRect(dc, &r, lit); }
+        if t.hover == i || t.press == i {
+            let old_p = SelectObject(dc, npen);
+            let old_b = SelectObject(dc, if t.press == i { press } else { lit });
+            let pad = if i >= BOTTOM && t.collapsed { 2 } else { 4 };
+            RoundRect(dc, r.l + pad, r.t + pad, r.r - pad, r.b - pad, 8, 8);
+            SelectObject(dc, old_b);
+            SelectObject(dc, old_p);
+        }
         let col = if (i == 9 && !t.net) || (i == 7 && t.muted) { DIM } else { LIGHT };
         draw_icon(dc, i, r, col, t);
     }
     if bt < t.client.1 && t.hover >= 0 {
         let tip = tip_text(t.hover, t);
         if !tip.is_empty() {
-            let old = SelectObject(dc, t.font);
-            SetBkMode(dc, 1);
-            SetTextColor(dc, LIGHT);
-            let mut tr = Rect { l: 8, t: bt + 1, r: btn_rect(0).l.max(80) - 4, b: t.client.1 };
-            if tr.r > tr.l + 20 { DrawTextW(dc, wide(&tip).as_ptr(), -1, &mut tr, 0x8024); }
-            SelectObject(dc, old);
+            let max_r = btn_rect(0).l - 6;
+            if max_r > 48 {
+                let old_p = SelectObject(dc, npen);
+                let old_b = SelectObject(dc, lit);
+                RoundRect(dc, 6, bt + 4, max_r, t.client.1 - 4, 8, 8);
+                SelectObject(dc, old_b);
+                SelectObject(dc, old_p);
+                let old = SelectObject(dc, t.font);
+                SetBkMode(dc, 1);
+                SetTextColor(dc, LIGHT);
+                let mut tr = Rect { l: 12, t: bt + 2, r: max_r - 6, b: t.client.1 - 2 };
+                DrawTextW(dc, wide(&tip).as_ptr(), -1, &mut tr, 0x8024);
+                SelectObject(dc, old);
+            }
         }
     }
     DeleteObject(dark);
     DeleteObject(lit);
+    DeleteObject(press);
     DeleteObject(sep);
 }
 unsafe fn choose() {
@@ -472,13 +517,14 @@ unsafe fn choose() {
     more(0x800, 0, "");
     for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
     more(0x800, 0, "");
+    more(if t.anim { 8 } else { 0 }, 15, "UI animations");
     for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11"), (13, "Volume Up", ""), (14, "Volume Down", "")] { let lbl = if key.is_empty() { x.to_string() } else { format!("{x}\t{key}") }; more(0, id, &lbl); }
     let r = btn_rect(10);
     let mut p = Point { x: r.l - 4, y: r.t.max(8) };
     ClientToScreen(t.wnd, &mut p);
     let i = TrackPopupMenu(m, 0x10a, p.x, p.y, 0, t.wnd, 0);
     DestroyMenu(m);
-    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 13 => key(24), 14 => key(25), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
+    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 13 => key(24), 14 => key(25), 15 => { t.anim = !t.anim; t.side_anim = if t.collapsed { 0.0 } else { 1.0 }; layout(); InvalidateRect(t.wnd, std::ptr::null(), 0); } 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
 }
 pub fn muted(on: bool) { let t = s(); if t.muted != on { t.muted = on; if t.shown { bar_changed(); } } }
 /// Which of the three was chosen for games: 0 as the app is, 1 always, 2 never
@@ -605,7 +651,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             settle(true);
             let i = button(at.0, at.1);
             SetCapture(w);
-            if i >= 0 { t.press = i; return 0; }
+            if i >= 0 { t.press = i; bar_changed(); return 0; }
             t.down = true;
             let p = point(at.0, at.1);
             t.input.push(In::Touch(0, p.0, p.1));
@@ -631,13 +677,18 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let i = button(at.0, at.1);
             let (d, p) = (std::mem::take(&mut t.down), std::mem::replace(&mut t.press, -1));
             ReleaseCapture();
+            if p >= 0 { bar_changed(); }
             if d { let p = point(at.0, at.1); t.input.push(In::Touch(1, p.0, p.1)); }
             if p >= 0 && p == i {
                 match i {
                     0 => key(4),
                     1 => key(3),
                     2 => key(187),
-                    3 => { t.collapsed = !t.collapsed; layout(); InvalidateRect(w, std::ptr::null(), 0); }
+                    3 => {
+                        t.collapsed = !t.collapsed;
+                        if t.anim { SetTimer(w, ANIM_TIMER, 16, 0); }
+                        else { t.side_anim = if t.collapsed { 0.0 } else { 1.0 }; layout(); InvalidateRect(w, std::ptr::null(), 0); }
+                    }
                     4 => pick(None),
                     5 => t.asks.push(Ask::Keymap),
                     6 => t.asks.push(Ask::Turn),
@@ -649,6 +700,15 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
                     _ => {}
                 }
             }
+            return 0;
+        }
+        0x113 if a == ANIM_TIMER => {
+            let target = if t.collapsed { 0.0 } else { 1.0 };
+            let diff = target - t.side_anim;
+            if diff.abs() < 0.05 { t.side_anim = target; KillTimer(w, ANIM_TIMER); }
+            else { t.side_anim += diff * 0.35; }
+            layout();
+            InvalidateRect(w, std::ptr::null(), 0);
             return 0;
         }
         0x215 => { if t.down { t.down = false; t.input.push(In::Touch(3, 0., 0.)); } return 0; }
@@ -1154,5 +1214,10 @@ mod tests {
                 assert_eq!(hit_button((cw, ch), bar, side, collapsed, true, false, cw - 2, ch - 2), -1);
             }
         }
+        let w0 = side_w_for(side, 0.0, false, false);
+        let wm = side_w_for(side, 0.5, false, false);
+        let w1 = side_w_for(side, 1.0, false, false);
+        assert!(w0 >= 18 && w0 < wm && wm < w1 && w1 == side);
+        assert_eq!(side_w_for(side, 1.0, true, false), 0);
     }
 }

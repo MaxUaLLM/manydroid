@@ -935,6 +935,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     // it has more pixels than usual, and for so many seconds, less those when it did, the card has not kept up
     let (mut behind, mut heavy) = (0u32, false);
     let mut close: Option<std::time::Instant> = None;
+    let mut muted = false;
     // what became of the app before this one
     let mut died = o.died.as_ref().map(|c| tr!("The app stopped while opening (code {0}).", c)).or_else(|| Some(match (o.rose?.0 == os::STUCK, o.open.is_some()) {
         (true, true) => tr!("The app got stuck and was opened again."), (true, false) => tr!("The app got stuck."),
@@ -1004,9 +1005,8 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Ask::Game(how) => m.game(how),
                 Ask::Keymap => m.tell("Ltinydroid/KeyEditor;", "toggle(Ljava/lang/String;)V", ""),
                 Ask::Mute => {
-                    let on = os::MUTE.load(std::sync::atomic::Ordering::Relaxed) == 0;
-                    os::MUTE.store(on as u32, std::sync::atomic::Ordering::Relaxed);
-                    w::muted(on);
+                    muted = !muted;
+                    w::muted(muted);
                 }
                 Ask::Shot => {
                     if let Some(px) = m.grab() {
@@ -1031,7 +1031,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
         if close.is_some_and(|c| { let t = c.elapsed().as_millis(); t > 2500 || t > 250 && d > 80_000_000 }) { end(&mut m); }
         if m.vm.exit_code.is_some() { if close.is_some() { end(&mut m); } go("", &mut m, &mut adb); }
         w::pump(&mut m);
-        { let mut s = sound.borrow_mut(); if !s.pcm.is_empty() { os::sound::play(&s.pcm); s.pcm.clear(); } }
+        { let mut s = sound.borrow_mut(); if !s.pcm.is_empty() { if !muted { os::sound::play(&s.pcm); } s.pcm.clear(); } }
         let now = std::time::Instant::now();
         if now >= next && w::shown() && w::playing() && tinydroid_core::gl::host::who().is_some() {
             let (x, y) = m.size();
