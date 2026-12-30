@@ -1,6 +1,10 @@
-# Builds the packages, and tries them with real devices on Linux and on Windows
-name: test
-on: { push: { branches: [manydroid, main] }, pull_request: , workflow_dispatch: }
+# Builds the Linux and Windows packages and tests them with real devices
+name: Build Linux & Windows
+on:
+  push:
+    branches: [manydroid, main]
+  pull_request:
+  workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 jobs:
