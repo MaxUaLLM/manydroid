@@ -106,11 +106,12 @@ pub fn open(w: i32, h: i32, net: bool) {
         t.side = 36 * dpi() / 96;
         t.tick = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
         if t.tick == 0 { t.tick = CreateWaitableTimerExW(0, 0, 0, 0x1f_0003); }
+        let edge = frame(0, 0);
         let (fw, fh) = frame(w + t.side, h + t.bar);
         let mut a = Rect::default();
         SystemParametersInfoW(0x30, 0, &mut a, 0);
-        let k = ((a.b - a.t) as f32 / fh as f32).min((a.r - a.l) as f32 / fw as f32).min(1.);
-        let (fw, fh) = if k < 1. { frame(((w + t.side) as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32) } else { (fw, fh) };
+        let k = ((a.b - a.t - edge.1 - t.bar) as f32 / h as f32).min((a.r - a.l - edge.0 - t.side) as f32 / w as f32).min(1.).max(0.1);
+        let (fw, fh) = if k < 1. { frame((w as f32 * k).round() as i32 + t.side, (h as f32 * k).round() as i32 + t.bar) } else { (fw, fh) };
         t.zoom = k;
         t.wnd = CreateWindowExW(0x10, name.as_ptr(), name.as_ptr(), STYLE, (a.l + a.r - fw) / 2, (a.t + a.b - fh) / 2, fw, fh, 0, 0, inst, 0);
         ime(false);
@@ -248,10 +249,12 @@ pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe
 /// Does the picture fit as it is? Otherwise it is scaled, and that needs all of it.
 fn fits() -> bool { let t = s(); (t.at.r - t.at.l, t.at.b - t.at.t) == t.dev }
 /// The way from the sheet into the window, for this part of the picture or all of it
+fn fullscreen_cut(client: (i32, i32), bt: i32, sl: i32, big: bool, up: bool) -> [Rect; 2] {
+    if big && up { [Rect { l: 0, t: bt, r: client.0, b: client.1 }, Rect { l: sl, t: 0, r: client.0, b: bt }] } else { [Rect::default(); 2] }
+}
 fn job(parts: Option<carry::Parts>) -> carry::Job {
     let t = s();
-    // the bar may lie over it. A game may have as much memory as it wants, and is seen all at once
-    let cut = if t.big && t.up { Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 } } else { Rect::default() };
+    let cut = fullscreen_cut(t.client, bar_top(), side_left(), t.big, t.up);
     carry::Job { wnd: t.wnd, parts: parts.unwrap_or(carry::Parts::of(IRect::new(0, 0, t.dev.0, t.dev.1))), at: t.at, cut, whole: t.game }
 }
 /// How the last `n` pictures came into the window, for the log; 0: from now on
@@ -322,10 +325,14 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
 const BOTTOM: i32 = 2;
 const SIDE_BTNS: i32 = 9;
 const RATES: [u32; 5] = [0, 30, 60, 90, 120];
-pub fn middle(i: i32) -> i32 { match i { 0 => 40, _ => 60 } }
-fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, i: i32) -> Rect {
+pub fn button_center(c: Rect, i: i32) -> (i32, i32) {
+    let d = dpi();
+    let r = btn_rect_for((c.r, c.b), 30 * d / 96, 36 * d / 96, 1.0, false, false, false, i);
+    ((r.l + r.r) / 2, (r.t + r.b) / 2)
+}
+fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, anim: f32, collapsed: bool, big: bool, up: bool, i: i32) -> Rect {
     let bt = client.1 - if big && !up { 0 } else { bar };
-    let sw = side_w_for(side, if collapsed { 0.0 } else { 1.0 }, big, up);
+    let sw = side_w_for(side, anim, big, up);
     let sl = client.0 - sw;
     if i < BOTTOM {
         if bt >= client.1 { return Rect::default(); }
@@ -335,7 +342,7 @@ fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: b
     }
     if sw <= 0 { return Rect::default(); }
     let si = i - BOTTOM;
-    if collapsed {
+    if collapsed || anim <= 0.5 {
         return if si == 0 { Rect { l: sl + 1, t: 4, r: client.0, b: bt.min(bar * 2) } } else { Rect::default() };
     }
     let bh = (side.min(bt / SIDE_BTNS.max(1))).max(24);
@@ -343,15 +350,15 @@ fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: b
     let top = si * bh + gap;
     Rect { l: sl + 1, t: top, r: client.0, b: (top + bh).min(bt) }
 }
-fn btn_rect(i: i32) -> Rect { let t = s(); btn_rect_for(t.client, t.bar, t.side, t.collapsed, t.big, t.up, i) }
-fn hit_button(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, x: i32, y: i32) -> i32 {
+fn btn_rect(i: i32) -> Rect { let t = s(); btn_rect_for(t.client, t.bar, t.side, t.side_anim, t.collapsed, t.big, t.up, i) }
+fn hit_button(client: (i32, i32), bar: i32, side: i32, anim: f32, collapsed: bool, big: bool, up: bool, x: i32, y: i32) -> i32 {
     for i in 0..(BOTTOM + SIDE_BTNS) {
-        let r = btn_rect_for(client, bar, side, collapsed, big, up, i);
+        let r = btn_rect_for(client, bar, side, anim, collapsed, big, up, i);
         if r.r > r.l && r.b > r.t && x >= r.l && x < r.r && y >= r.t && y < r.b { return i; }
     }
     -1
 }
-fn button(x: i32, y: i32) -> i32 { let t = s(); hit_button(t.client, t.bar, t.side, t.collapsed, t.big, t.up, x, y) }
+fn button(x: i32, y: i32) -> i32 { let t = s(); hit_button(t.client, t.bar, t.side, t.side_anim, t.collapsed, t.big, t.up, x, y) }
 fn tip_text(i: i32, t: &State) -> String {
     match i {
         0 => tr!("Back").into(),
@@ -731,7 +738,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if m == 0x232 && !t.big && IsZoomed(w) == 0 { t.zoom = (t.at.r - t.at.l) as f32 / t.dev.0 as f32; }
         }
         0x113 => { if t.modal { step(); } return 0; }
-        0x2e0 => { let r = &*(b as *const Rect); t.bar = 44 * (a & 0xffff) as i32 / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
+        0x2e0 => { let r = &*(b as *const Rect); let d = (a & 0xffff) as i32; t.bar = 30 * d / 96; t.side = 36 * d / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
         _ => {}
     }
     DefWindowProcW(w, m, a, b)
@@ -819,7 +826,7 @@ fn reveal() {
         if o == 0 || IsWindow(o) == 0 {
             let p = t.place;
             if p.r - p.l > 100 && p.b - p.t > 100 {
-                let k = ((p.r - p.l - frame(0, 0).0) as f32 / t.dev.0 as f32).min((p.b - p.t - frame(0, 0).1 - t.bar) as f32 / t.dev.1 as f32);
+                let k = ((p.r - p.l - frame(0, 0).0 - side_w()) as f32 / t.dev.0 as f32).min((p.b - p.t - frame(0, 0).1 - t.bar) as f32 / t.dev.1 as f32);
                 if k > 0.1 && (k < 0.98 || k > 1.02) { t.zoom = k; }
                 shape(p);
             } else if t.dev.0 > t.dev.1 { GetWindowRect(t.wnd, &mut r); shape(r); }
@@ -836,7 +843,7 @@ fn reveal() {
         else if IsZoomed(o) != 0 && !t.wish { ShowWindow(t.wnd, 3); }
         else {
             let (edge, lies) = (frame(0, 0), t.dev.0 > t.dev.1);
-            let (ow, oh) = ((r.r - r.l - edge.0) as f32, (r.b - r.t - edge.1 - t.bar) as f32);
+            let (ow, oh) = ((r.r - r.l - edge.0 - side_w()) as f32, (r.b - r.t - edge.1 - t.bar) as f32);
             if !was && IsZoomed(o) == 0 {
                 // as big as it was, whichever way the device was held
                 let (w, h) = if (ow > oh) == lies { t.dev } else { (t.dev.1, t.dev.0) };
@@ -1141,17 +1148,24 @@ mod tests {
         let (bar, side) = (30, 36);
         for &(cw, ch) in &[(516, 884), (1316, 750), (1920, 1080)] {
             for collapsed in [false, true] {
+                let anim = if collapsed { 0.0 } else { 1.0 };
                 for i in 0..(BOTTOM + SIDE_BTNS) {
-                    let r = btn_rect_for((cw, ch), bar, side, collapsed, false, false, i);
+                    let r = btn_rect_for((cw, ch), bar, side, anim, collapsed, false, false, i);
                     if collapsed && i > BOTTOM {
                         assert_eq!(r, Rect::default());
                     } else {
                         assert!(r.r > r.l && r.b > r.t && r.l >= 0 && r.t >= 0 && r.r <= cw && r.b <= ch);
-                        assert_eq!(hit_button((cw, ch), bar, side, collapsed, false, false, (r.l + r.r) / 2, (r.t + r.b) / 2), i);
+                        assert_eq!(hit_button((cw, ch), bar, side, anim, collapsed, false, false, (r.l + r.r) / 2, (r.t + r.b) / 2), i);
                     }
                 }
-                assert_eq!(hit_button((cw, ch), bar, side, collapsed, true, false, cw - 2, ch - 2), -1);
+                assert_eq!(hit_button((cw, ch), bar, side, anim, collapsed, true, false, cw - 2, ch - 2), -1);
             }
+            let mid_r = btn_rect_for((cw, ch), bar, side, 0.3, false, false, false, BOTTOM + 1);
+            assert_eq!(mid_r, Rect::default());
+            let cuts = fullscreen_cut((cw, ch), ch - bar, cw - side, true, true);
+            assert_eq!((cuts[0].t, cuts[0].b), (ch - bar, ch));
+            assert_eq!((cuts[1].l, cuts[1].r, cuts[1].b), (cw - side, cw, ch - bar));
+            assert_eq!(fullscreen_cut((cw, ch), ch, cw, true, false), [Rect::default(); 2]);
         }
         let w0 = side_w_for(side, 0.0, false, false);
         let wm = side_w_for(side, 0.5, false, false);

@@ -941,6 +941,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     let mut muted = false;
     let upd_found: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>> = Default::default();
     let upd_msg: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
+    let upd_exit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut upd_pending: Option<(String, String)> = None;
     if o.cfg.net && o.open.is_none() {
         let f = upd_found.clone();
@@ -1042,10 +1043,11 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Ask::Update => {
                     if let Some((sha, url)) = upd_pending.clone() {
                         tinydroid_core::fw::sysui::toast(&mut m.vm, &format!("Downloading update ({sha})..."), 5000);
-                        let msg = upd_msg.clone();
+                        let (msg, quit_flag) = (upd_msg.clone(), upd_exit.clone());
                         std::thread::spawn(move || {
                             match update::apply(&url) {
-                                Ok(exe) => { let _ = std::process::Command::new(exe).spawn(); std::process::exit(0); }
+                                Ok(Some(exe)) => { let _ = std::process::Command::new(exe).spawn(); quit_flag.store(true, std::sync::atomic::Ordering::Relaxed); w::wake(); }
+                                Ok(None) => { quit_flag.store(true, std::sync::atomic::Ordering::Relaxed); w::wake(); }
                                 Err(e) => { *msg.lock().unwrap() = Some(format!("Update failed: {e}")); }
                             }
                         });
@@ -1064,7 +1066,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Ask::Close => { if guest.is_empty() || close.is_some() { end(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }
             }
         }
-        // the app does not answer any more, and its user does not want to wait for it
+        if upd_exit.load(std::sync::atomic::Ordering::Relaxed) { end(&mut m); }
         if os::MUTE.load(std::sync::atomic::Ordering::Relaxed) == 2 { fell(&mut m, Some((&guest, ""))); go(&guest, &mut m, &mut adb); }
         // the home screen and its settings stay in this process, so nobody says that they have saved; but then nothing is left to do for a while
         if close.is_some_and(|c| { let t = c.elapsed().as_millis(); t > 2500 || t > 250 && d > 80_000_000 }) { end(&mut m); }
