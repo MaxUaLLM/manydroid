@@ -22,7 +22,16 @@ It is a fork of [Tinydroid](https://github.com/zhinea/tinydroid), which runs And
 
 ## Install
 
-You need 64-bit Linux with glibc 2.35 or newer, or Windows 10 (1803) or newer. On Linux, with Rust, Clang and lld installed:
+You need 64-bit Linux with glibc 2.35 or newer, or Windows 10 (1803) or newer.
+
+- Linux: [manydroid-linux-x86_64.tar.xz](https://github.com/MaxUaLLM/manydroid/releases/latest/download/manydroid-linux-x86_64.tar.xz)
+- Windows: [manydroid-windows-x86_64.zip](https://github.com/MaxUaLLM/manydroid/releases/latest/download/manydroid-windows-x86_64.zip)
+
+Unpack it and start `manydroid`. The page opens at http://localhost:9100. The programs are not signed, so Windows may ask before it runs them the first time.
+
+### Build it yourself
+
+On Linux, with Rust, Clang and lld installed:
 
 ```sh
 git clone https://github.com/MaxUaLLM/manydroid
@@ -31,8 +40,6 @@ tools/package.sh out
 ```
 
 That fetches the Android image from Tinydroid's release (36 MB), builds the programs and leaves `out/manydroid-linux-x86_64`, ready to run. `tools/package.sh out windows` builds the Windows version, also on Linux. [How to build it](docs/manager.md#building)
-
-Then start `manydroid`. The page opens at http://localhost:9100.
 
 ## From a terminal
 

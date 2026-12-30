@@ -22,7 +22,16 @@
 
 ## Установка
 
-Нужен 64-битный Linux с glibc 2.35 или новее, либо Windows 10 (1803) или новее. На Linux, если есть Rust, Clang и lld:
+Нужен 64-битный Linux с glibc 2.35 или новее, либо Windows 10 (1803) или новее.
+
+- Linux: [manydroid-linux-x86_64.tar.xz](https://github.com/MaxUaLLM/manydroid/releases/latest/download/manydroid-linux-x86_64.tar.xz)
+- Windows: [manydroid-windows-x86_64.zip](https://github.com/MaxUaLLM/manydroid/releases/latest/download/manydroid-windows-x86_64.zip)
+
+Распакуйте и запустите `manydroid`. Страница откроется на http://localhost:9100, интерфейс будет на русском, если русский стоит в браузере. Программы не подписаны, поэтому Windows может переспросить при первом запуске.
+
+### Собрать самому
+
+На Linux, если есть Rust, Clang и lld:
 
 ```sh
 git clone https://github.com/MaxUaLLM/manydroid
@@ -31,8 +40,6 @@ tools/package.sh out
 ```
 
 Скрипт скачает образ Android из релиза Tinydroid (36 МБ), соберёт программы и положит готовую папку в `out/manydroid-linux-x86_64`. Версию для Windows собирает `tools/package.sh out windows`, тоже на Linux.
-
-Потом запустите `manydroid`. Страница откроется на http://localhost:9100, интерфейс будет на русском, если русский стоит в браузере.
 
 ## Из терминала
 

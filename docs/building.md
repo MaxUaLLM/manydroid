@@ -139,14 +139,5 @@ What every start needs should lie on the same pages, because pages are what memo
 
 ## Making a release
 
-1. Raise the version in `host/Cargo.toml`, `host/win/tinydroid.rc` (there also in the form `0,12,0,0`) and `host/win/tinydroid.manifest`. Then make the resource file again:
-
-       cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
-
-2. Run all tests ([testing.md](testing.md)). If a library has another version now, or the image has changed, correct `NOTICE`. Describe the release in `docs/releases/v<version>.md`.
-3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing, runs the check of the Windows package on a real Windows, and publishes everything together (`.github/workflows/release.yml`): the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft. To try a branch on a real Windows without publishing anything, run `gh workflow run release.yml --ref <branch> -f publish=false`; its version must not have a release yet.
-
-   `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
-
-       gh release create v0.12.0 --title "Tinydroid 0.12.0" --notes-file docs/releases/v0.12.0.md OUT/*
-4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.
+1. Raise the version in `manager/Cargo.toml`, and describe the release in `docs/releases/manydroid-<version>.md`.
+2. Push the tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub builds both packages, tries them with real devices on Linux and on Windows (`.github/workflows/test.yml`), and publishes them with the source of the OpenJDK classes and the checksums. If a test fails, nothing is published.
