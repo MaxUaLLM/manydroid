@@ -73,6 +73,7 @@ pub fn filled(vm: &mut Vm, b: &[u8]) -> Result<i32, i32> { let fd = shared(vm, b
 pub fn shared_size(vm: &mut Vm, fd: i32) -> Option<u64> { if !vm.ext.files.get(fd).ok()?.borrow().path.starts_with("/data/local/tmp/.memfd") { return None; } vm.ext.files.fstat(fd).ok().map(|s| s.size) }
 /// From now on nobody can write into it who does not do that already. What was taken away does not come back.
 pub fn shared_prot(vm: &mut Vm, fd: i32, prot: i32) -> bool { let Ok(f) = vm.ext.files.get(fd) else { return false }; let mut f = f.borrow_mut(); if prot & 2 != 0 { return f.flags & 3 != 0; } f.flags &= !3; true }
+pub fn shared_prot_get(vm: &mut Vm, fd: i32) -> i32 { let Ok(f) = vm.ext.files.get(fd) else { return -1 }; let f = f.borrow(); if !f.path.starts_with("/data/local/tmp/.memfd") { return -1; } if f.flags & 3 != 0 { 3 } else { 1 } }
 pub fn new_fd(vm: &mut Vm, fd: i32) -> Ref {
     let c = vm.boot("Ljava/io/FileDescriptor;");
     let o = vm.heap.new_obj(c);

@@ -43,6 +43,7 @@ impl Ctx {
 pub struct Proc {
     /// Path.mNativePath, once native code has asked for that field: what it points to is made when somebody reads it
     pub path: u64,
+    pub art_method: u64,
     pub ctx: HashMap<u32, Box<Ctx>>, // by VM thread
     pub ready: bool,
     pub scs: bool, /* where a thread's shadow stack got less room than it asked for */ short: std::collections::HashSet<u64>, pub tls: (u8, u32), /* the JNIEnv of the main thread, the table of functions that all begin with, and those of threads that are over */ pub env: u64, pub table: u64, pub envs: Vec<u64>, pub jvm: u64, pub ret: u64, pub park: u64,
@@ -74,7 +75,7 @@ pub struct Proc {
     /// how long whoever reads a socket waits, in ns, if somebody has said so (SO_RCVTIMEO), by number
     pub waits: HashMap<i32, u64>,
     /// the program that this process is, if it is not an app; who of it is here, what that has mapped, and the others (child.rs)
-    pub exe: String, /* with what it was started */ line: Vec<String>, pub who: super::child::Who, /* who has started the program */ pub from: u32, pub areas: super::child::Areas, pub aside: Vec<Box<super::child::Task>>, /* how the program itself has ended, by which signal if it was one, and whether nobody is left */ pub code: Option<i32>, pub fell: i32, pub empty: bool, /* the open files of its jobs (adb/exec.rs) */ pub spare: Vec<Option<crate::vfs::Fd>>, /* which of its descriptors end with execve */ pub ends: std::collections::BTreeSet<i32>,
+    pub exe: String, /* with what it was started */ line: Vec<String>, pub who: super::child::Who, /* who has started the program */ pub from: u32, pub areas: super::child::Areas, pub aside: Vec<Box<super::child::Task>>, pub parked: Vec<super::child::Parked>, /* how the program itself has ended, by which signal if it was one, and whether nobody is left */ pub code: Option<i32>, pub fell: i32, pub empty: bool, /* the open files of its jobs (adb/exec.rs) */ pub spare: Vec<Option<crate::vfs::Fd>>, /* which of its descriptors end with execve */ pub ends: std::collections::BTreeSet<i32>,
     pub epoch: u64,
     pub count: u64,
     pub hle_calls: u64,
@@ -550,9 +551,9 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
                 let r = kernel(vm, c, nr, a);
                 if told.on { told.add(ledger::KERNEL, from); }
                 match r {
-                    Ok(v) => { if vm.trace & T_SVC != 0 { let n = c.tid; vm.log(3, "svc", &format!("[{n}] {nr}({:x}, {:x}, {:x}, {:x}) = {:x}", a[0], a[1], a[2], a[3], v)); } if nr != 139 { c.pend = Pend::None; } if !p.exe.is_empty() { super::child::note(p, nr, &a, v); } c.cpu.w(0, v); if vm.next != 0 { if end != u64::MAX && nr == 98 { crate::hands::short(vm, c, begun); } return Err(Trap::Yield); } }
+                    Ok(v) => { if vm.trace & T_SVC != 0 { let n = c.tid; vm.log(3, "svc", &format!("[{n}] {nr}({:x}, {:x}, {:x}, {:x}) = {:x}", a[0], a[1], a[2], a[3], v)); } if nr != 139 { c.pend = Pend::None; } if !p.exe.is_empty() { super::child::note(p, nr, &a, v); } c.cpu.w(0, v); if matches!(nr, 57 | 64 | 206) && !vm.proc().parked.is_empty() { super::child::pump(vm, c); } if vm.next != 0 { if end != u64::MAX && nr == 98 { crate::hands::short(vm, c, begun); } return Err(Trap::Yield); } }
                     // a signal that came before it began to wait ends that, too
-                    Err(t) => { if let Trap::Block(_) | Trap::Yield = t { c.cpu.pc -= 4; if c.sigpend & !c.sigmask != 0 && c.pend != Pend::Futex(true) { continue; } } if end != u64::MAX && nr == 98 { crate::hands::short(vm, c, begun); } return Err(t); }
+                    Err(t) => { if let Trap::Block(_) = t { if super::child::pump(vm, c) { c.cpu.pc -= 4; continue; } } if let Trap::Block(_) | Trap::Yield = t { c.cpu.pc -= 4; if c.sigpend & !c.sigmask != 0 && c.pend != Pend::Futex(true) { continue; } } if end != u64::MAX && nr == 98 { crate::hands::short(vm, c, begun); } return Err(t); }
                 }
             }
             Stop::Hle(0) if nudged => { c.due = Some(s); return Err(Trap::Yield); }

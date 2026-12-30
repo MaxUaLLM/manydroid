@@ -586,6 +586,16 @@ pub fn patch_libc(_vm: &mut Vm) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_memory_protection_flags_exist() {
+        for n in ["ASharedMemory_create", "ASharedMemory_getSize", "ASharedMemory_setProt", "ASharedMemory_getProtectionFlags", "ASharedMemory_dupFromJava"] {
+            assert!(id(n).is_some(), "{n}");
+        }
+    }
+    #[test]
+    fn lock_free_short_leaves_registered() {
+        for (n, _) in SHORT { assert!(id(n).is_some(), "SHORT leaf {n} missing from registry"); }
+    }
     /// What native code of an app takes it gives back as it is: `strict` looks at every size. Blocks with an alignment of 128 and more had
     /// been given back smaller than they are, and the allocator on Windows stopped the program for that.
     #[test]

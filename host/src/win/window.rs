@@ -396,7 +396,8 @@ pub fn beat(now: u64, hz: u32, game: bool) -> Option<(u64, u64, u64)> {
 pub fn hold(ns: u64) { s().when = if ns == 0 { 0 } else { carry::after(ns) }; }
 /// The buttons at the bottom say something else now.
 pub fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
-fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) as f32 * t.dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * t.dev.1 as f32 / (a.b - a.t).max(1) as f32) }
+fn map_point(a: Rect, dev: (i32, i32), x: i32, y: i32) -> (f32, f32) { ((x - a.l) as f32 * dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * dev.1 as f32 / (a.b - a.t).max(1) as f32) }
+fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); map_point(t.at, t.dev, x, y) }
 /// Shift, Ctrl and the left Alt as Android counts them
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
 fn key(c: i32) { let m = meta(); let i = &mut s().input; i.push(In::Key(true, c, m)); i.push(In::Key(false, c, m)); }
@@ -681,6 +682,7 @@ fn reveal() {
             } else if t.dev.0 > t.dev.1 { GetWindowRect(t.wnd, &mut r); shape(r); }
             if t.wish { fill(true); }
             ShowWindow(t.wnd, 10);
+            layout();
             SetForegroundWindow(t.wnd);
             return;
         }
@@ -935,7 +937,7 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
         let c = far("ole32.dll", c"CoInitializeEx");
         if c != 0 { let c: unsafe extern "system" fn(usize, u32) -> i32 = unsafe { std::mem::transmute(c) }; unsafe { c(0, 2 | 4); } }
         let mut b = vec![0u16; 32768];
-        let (filter, head) = (wide(&format!("{} (*.apk, *.xapk, *.apks, *.apkm, *.zip)\0*.apk;*.xapk;*.apks;*.apkm;*.zip\0{}\0*.*\0", tr!("Android apps"), tr!("All files"))), wide(tr!("Open APK")));
+        let (filter, head) = (wide(&format!("{} (*.apk, *.xapk, *.apks, *.apkm, *.apk+, *.zip)\0*.apk;*.xapk;*.apks;*.apkm;*.apk+;*.zip\0{}\0*.*\0", tr!("Android apps"), tr!("All files"))), wide(tr!("Open APK")));
         let mut o: Dialog = unsafe { std::mem::zeroed() };
         o.size = std::mem::size_of::<Dialog>() as u32;
         o.owner = owner;
@@ -969,4 +971,26 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
     let r = match (app, kept.len()) { (Some(a), _) => a, (None, 0) => return 4, (None, 1) => format!("say {}", tr!("Copied to Downloads: {0}", kept[0])), (None, n) => format!("say {}", tr!("{0} {0|file|files} copied to Downloads", n)) };
     let _ = std::fs::write(picked(d), r);
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fullscreen_pointer_mapping_properties() {
+        let sizes = [(720, 1280), (1080, 1920), (1280, 720), (1920, 1080), (2560, 1440), (1366, 768), (864, 1536)];
+        for &cw_ch in &sizes {
+            for &dev in &sizes {
+                let r = inside(cw_ch, dev);
+                assert!(r.l >= 0 && r.t >= 0 && r.r <= cw_ch.0 && r.b <= cw_ch.1);
+                assert!(r.r > r.l && r.b > r.t);
+                let (x0, y0) = map_point(r, dev, r.l, r.t);
+                let (x1, y1) = map_point(r, dev, r.r, r.b);
+                let (xm, ym) = map_point(r, dev, (r.l + r.r) / 2, (r.t + r.b) / 2);
+                assert!((x0 - 0.0).abs() < 1e-3 && (y0 - 0.0).abs() < 1e-3);
+                assert!((x1 - dev.0 as f32).abs() < 1e-2 && (y1 - dev.1 as f32).abs() < 1e-2);
+                assert!((xm - dev.0 as f32 / 2.0).abs() <= 2.0 && (ym - dev.1 as f32 / 2.0).abs() <= 2.0);
+            }
+        }
+    }
 }

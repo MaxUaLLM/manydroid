@@ -19,7 +19,7 @@ const SELF: u64 = 64;
 
 /// What a child may do on the way to its program. None of these waits for somebody.
 fn harmless(nr: u64) -> bool {
-    matches!(nr, 17 | 23..=25 | 29 | 33..=38 | 43..=46 | 48..=50 | 52..=56 | 57 | 61..=64 | 66..=68 | 78..=80 | 88 | 98 | 99 | 113 | 132 | 134 | 135 | 140 | 141 | 144..=149 | 154..=156 | 159 | 160 | 163..=166 | 173 | 174..=177 | 214..=216 | 222 | 226 | 233 | 261 | 276 | 278 | 293 | 436)
+    matches!(nr, 17 | 21 | 22 | 23..=25 | 29 | 33..=38 | 43..=46 | 48..=50 | 52..=56 | 57 | 61..=64 | 66..=68 | 78..=80 | 88 | 98 | 99 | 113 | 117 | 132 | 134 | 135 | 140 | 141 | 144..=149 | 154..=156 | 159 | 160 | 163..=166 | 173 | 174..=177 | 198..=207 | 214..=216 | 222 | 226 | 233 | 261 | 276 | 278 | 293 | 436)
 }
 fn copy(p: u64, n: u64) -> Vec<u8> { let mut v = vec![0u8; n as usize]; if super::trap::catch(|| unsafe { std::ptr::copy_nonoverlapping(p as usize as *const u8, v.as_mut_ptr(), n as usize) }).is_none() { v.clear(); } v }
 fn back(p: u64, v: &[u8]) { unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), p as usize as *mut u8, v.len()); } }
@@ -52,6 +52,78 @@ fn open(vm: &mut Vm) -> exec::Has {
 }
 
 pub enum End { Program(Vec<String>, Vec<String>, String, exec::Has), Over(i32) }
+enum Step { Done(End), Blocked, Fail }
+pub struct Parked {
+    tid: u32, pid: u32, cpu: super::cpu::Cpu, mask: u64, late: u64, alt: (u64, u64),
+    cwd: String, sigs: HashMap<u32, [u64; 4]>, ends: BTreeSet<i32>, fds: Vec<Option<Fd>>,
+    sp: u64, stack: Vec<u8>, own: u64, numbers: Vec<u8>, vars: Vec<(u64, Vec<u8>)>, apart: bool,
+}
+fn swap_vars(vars: &[(u64, Vec<u8>)]) -> Vec<(u64, Vec<u8>)> {
+    let mut prev = Vec::with_capacity(vars.len());
+    for (at, to) in vars {
+        let cur = copy(*at, to.len() as u64);
+        for (i, (a, b)) in to.chunks(8).zip(cur.chunks(8)).enumerate() { if a != b { back(*at + i as u64 * 8, a); } }
+        prev.push((*at, cur));
+    }
+    prev
+}
+pub fn pump(vm: &mut Vm, c: &mut Ctx) -> bool {
+    if vm.proc().parked.is_empty() { return false; }
+    let (was_n, was_news) = (vm.proc().parked.len(), vm.ext.files.news);
+    let list = std::mem::take(&mut vm.proc().parked);
+    let mut keep = vec![];
+    for q in list {
+        if q.tid != c.tid { keep.push(q); continue; }
+        let (pcpu, pmask, plate, palt, ppend) = (c.cpu.clone(), c.sigmask, c.sigpend, c.altstack, c.pend);
+        let (pcwd, psigs, pends, pfds) = (
+            std::mem::replace(&mut vm.proc().cwd, q.cwd),
+            std::mem::replace(&mut vm.proc().sigs, q.sigs),
+            std::mem::replace(&mut vm.proc().ends, q.ends),
+            std::mem::replace(&mut vm.ext.files.fds, q.fds),
+        );
+        let pstack = if q.apart { copy(q.sp, q.stack.len() as u64) } else { vec![] };
+        let pnum = if q.apart && q.own != 0 { copy(q.own, q.numbers.len() as u64) } else { vec![] };
+        let pvars = swap_vars(&q.vars);
+        if q.apart { if q.own != 0 { back(q.own, &q.numbers); } back(q.sp, &q.stack); }
+        (c.cpu, c.sigmask, c.sigpend, c.altstack, c.pend) = (q.cpu, q.mask, q.late, q.alt, Pend::None);
+        let mut over = None;
+        let step = child(vm, c, q.pid, &mut over);
+        let step = match (step, over) { (Step::Fail, Some(k)) => Step::Done(End::Over(k)), (s, _) => s };
+        let cstack = if q.apart { copy(q.sp, q.stack.len() as u64) } else { vec![] };
+        let cnum = if q.apart && q.own != 0 { copy(q.own, q.numbers.len() as u64) } else { vec![] };
+        let cvars = swap_vars(&pvars);
+        if q.apart { if q.own != 0 { back(q.own, &pnum); } back(q.sp, &pstack); }
+        let (ccwd, csigs, cends, cfds) = (
+            std::mem::replace(&mut vm.proc().cwd, pcwd),
+            std::mem::replace(&mut vm.proc().sigs, psigs),
+            std::mem::replace(&mut vm.proc().ends, pends),
+            std::mem::replace(&mut vm.ext.files.fds, pfds),
+        );
+        let (ccpu, cmask, clate, calt) = (c.cpu.clone(), c.sigmask, c.sigpend, c.altstack);
+        (c.cpu, c.sigmask, c.sigpend, c.altstack, c.pend) = (pcpu, pmask, plate, palt, ppend);
+        vm.ext.files.stirred = true;
+        match step {
+            Step::Blocked => keep.push(Parked { tid: q.tid, pid: q.pid, cpu: ccpu, mask: cmask, late: clate, alt: calt, cwd: ccwd, sigs: csigs, ends: cends, fds: cfds, sp: q.sp, stack: cstack, own: q.own, numbers: cnum, vars: cvars, apart: q.apart }),
+            Step::Done(End::Program(argv, env, dir, f)) => {
+                for fd in cfds.into_iter().flatten() { vm.ext.files.end(fd, false); }
+                let me = vm.proc().who;
+                let _ = exec::launch(vm, Who { pid: q.pid, of: me.pid, ..me }, argv, env, dir, f);
+            }
+            Step::Done(End::Over(k)) => {
+                for fd in cfds.into_iter().flatten() { vm.ext.files.end(fd, false); }
+                let of = me(vm);
+                exec::over(vm, q.pid, of, k);
+            }
+            Step::Fail => {
+                for fd in cfds.into_iter().flatten() { vm.ext.files.end(fd, false); }
+                let of = me(vm);
+                exec::over(vm, q.pid, of, -11);
+            }
+        }
+    }
+    vm.proc().parked.extend(keep);
+    vm.ext.files.news != was_news || vm.proc().parked.len() != was_n
+}
 pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     // a program without a linker has a libc of its own, which keeps them elsewhere: with its variables, or on the stack
     let bionic = vm.proc().linker.0 != 0;
@@ -89,8 +161,27 @@ pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     if a[1] != 0 { c.cpu.sp = a[1]; }
     c.cpu.w(0, 0);
     let mut over = None;
-    let end = child(vm, c, pid, &mut over).or(over.map(End::Over));
-    // whatever it had open and nobody else has ends with it
+    let step = child(vm, c, pid, &mut over);
+    let step = match (step, over) { (Step::Fail, Some(k)) => Step::Done(End::Over(k)), (s, _) => s };
+    if let Step::Blocked = step {
+        let cstack = if apart { copy(sp, stack.len() as u64) } else { vec![] };
+        let cnum = if apart && own != 0 { copy(own, numbers.len() as u64) } else { vec![] };
+        let cvars = swap_vars(&vars);
+        if apart { if own != 0 { back(own, &numbers); } back(sp, &stack); }
+        let (ccwd, csigs, cends, cfds) = (
+            std::mem::replace(&mut vm.proc().cwd, cwd),
+            std::mem::replace(&mut vm.proc().sigs, sigs),
+            std::mem::replace(&mut vm.proc().ends, ends),
+            std::mem::replace(&mut vm.ext.files.fds, fds),
+        );
+        let (ccpu, cmask, clate, calt) = (c.cpu.clone(), c.sigmask, c.sigpend, c.altstack);
+        (c.cpu, c.sigmask, c.sigpend, c.altstack, c.pend) = (cpu, mask, late, alt, Pend::None);
+        if let Some(w) = word { w32(a[4], w); }
+        vm.ext.files.stirred = true;
+        vm.proc().parked.push(Parked { tid: c.tid, pid, cpu: ccpu, mask: cmask, late: clate, alt: calt, cwd: ccwd, sigs: csigs, ends: cends, fds: cfds, sp, stack: cstack, own, numbers: cnum, vars: cvars, apart });
+        if a[0] & 0x10_0000 != 0 && a[2] != 0 { w32(a[2], pid); }
+        return Ok(pid as u64);
+    }
     for f in std::mem::replace(&mut vm.ext.files.fds, fds).into_iter().flatten() { vm.ext.files.end(f, false); }
     vm.ext.files.stirred = true;
     (vm.proc().cwd, vm.proc().sigs, vm.proc().ends) = (cwd, sigs, ends);
@@ -98,57 +189,60 @@ pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     if let Some(w) = word { w32(a[4], w); }
     for (at, was) in vars { let now = copy(at, was.len() as u64); for (i, (a, b)) in was.chunks(8).zip(now.chunks(8)).enumerate() { if a != b { back(at + i as u64 * 8, a); } } }
     if apart { back(own, &numbers); back(sp, &stack); }
-    let r = match end { None => return Ok(EAGAIN), Some(End::Program(argv, env, dir, f)) => { let me = vm.proc().who; exec::launch(vm, Who { pid, of: me.pid, ..me }, argv, env, dir, f) } Some(End::Over(k)) => { let of = me(vm); exec::over(vm, pid, of, k); Ok(()) } };
+    let r = match step { Step::Fail | Step::Blocked => return Ok(EAGAIN), Step::Done(End::Program(argv, env, dir, f)) => { let me = vm.proc().who; exec::launch(vm, Who { pid, of: me.pid, ..me }, argv, env, dir, f) } Step::Done(End::Over(k)) => { let of = me(vm); exec::over(vm, pid, of, k); Ok(()) } };
     if a[0] & 0x10_0000 != 0 && a[2] != 0 { w32(a[2], pid); }
     Ok(r.map_or(EAGAIN, |_| pid as u64))
 }
-/// Goes on until there is a program, or the child ends. None: it does something that only a process of its own could do.
-/// `over`: it has called exit with this.
-fn child(vm: &mut Vm, c: &mut Ctx, pid: u32, over: &mut Option<i32>) -> Option<End> {
+fn child(vm: &mut Vm, c: &mut Ctx, pid: u32, over: &mut Option<i32>) -> Step {
     let t0 = vm.host.now();
     let [exit, flush] = ["exit", "fflush"].map(|n| vm.proc().fns.get(n).copied());
     loop {
-        // exit would do what the app has left for its own end, to things that the app still needs. Only what was printed comes out
         if over.is_none() && exit == Some(c.cpu.pc) {
             *over = Some(c.cpu.x[0] as i32 & 255);
-            (c.cpu.x[0], c.cpu.x[30], c.cpu.pc) = (0, vm.proc().ret, flush?);
+            let Some(fl) = flush else { return Step::Fail };
+            (c.cpu.x[0], c.cpu.x[30], c.cpu.pc) = (0, vm.proc().ret, fl);
         }
         c.pend = Pend::None;
-        // (one block after the other, to see that)
         let (s, _) = c.cpu.walk(100_000);
-        if vm.host.now() - t0 > LONG { return None; }
+        if vm.host.now() - t0 > LONG { return Step::Blocked; }
         match s {
             Stop::Budget => {}
             Stop::Svc => {
                 let a = [c.cpu.x[0], c.cpu.x[1], c.cpu.x[2], c.cpu.x[3], c.cpu.x[4], c.cpu.x[5]];
                 let v = match c.cpu.x[8] {
-                    93 | 94 => return Some(End::Over(a[0] as i32 & 255)),
+                    93 | 94 => return Step::Done(End::Over(a[0] as i32 & 255)),
                     96 | 172 | 178 | 157 => pid as u64,
-                    // it ends itself, as abort does
-                    nr @ (129..=131 | 240) if a[0] as u32 == pid => { let k = a[if nr < 131 { 1 } else { 2 }] as i32; if matches!(k, 6 | 9 | 15) { return Some(End::Over(-k)); } return None; }
-                    // the names of threads and the like belong to the parent, and so do its timers
+                    173 => me(vm) as u64,
+                    nr @ (129..=131 | 240) if a[0] as u32 == pid => { let k = a[if nr < 131 { 1 } else { 2 }] as i32; if matches!(k, 6 | 9 | 15) { return Step::Done(End::Over(-k)); } return Step::Fail; }
+                    129..=131 | 240 => 0,
+                    101 => { c.cpu.w(0, 0); return Step::Blocked; }
                     103 | 167 => 0,
+                    260 => { if a[1] != 0 { w32(a[1], 0x137f); } let w = a[0] as i32; if w > 0 { w as u64 } else { me(vm) as u64 } }
                     221 => {
-                        let (path, mut argv, env, dir) = super::trap::catch(|| (unsafe { cstr(a[0]) }, texts(a[1]), texts(a[2]), vm.proc().cwd.clone()))?;
+                        let Some((path, mut argv, env, dir)) = super::trap::catch(|| (unsafe { cstr(a[0]) }, texts(a[1]), texts(a[2]), vm.proc().cwd.clone())) else { return Step::Fail };
                         match exec::able(vm, &path, &dir) {
                             Err(e) => { vm.log(3, "exec", &format!("{path}: error {e}")); -(e as i64) as u64 }
-                            Ok(()) => { let path = if path.contains('/') { path } else { format!("./{path}") }; if argv.is_empty() { argv.push(path); } else { argv[0] = path; } return Some(End::Program(argv, env, dir, open(vm))); }
+                            Ok(()) => { let path = if path.contains('/') { path } else { format!("./{path}") }; if argv.is_empty() { argv.push(path); } else { argv[0] = path; } return Step::Done(End::Program(argv, env, dir, open(vm))); }
                         }
                     }
-                    nr if harmless(nr) => { let v = kernel(vm, c, nr, a).ok()?; note(vm.proc(), nr, &a, v); v }
-                    nr => { vm.log(4, "native", &format!("a child without a program wants system call {nr}: there is no process for it")); return None; }
+                    nr if harmless(nr) => match kernel(vm, c, nr, a) {
+                        Ok(v) => { note(vm.proc(), nr, &a, v); v }
+                        Err(Trap::Block(_)) => { c.cpu.pc -= 4; return Step::Blocked; }
+                        Err(_) => return Step::Fail,
+                    },
+                    nr => { vm.log(4, "native", &format!("a child without a program wants system call {nr}: there is no process for it")); return Step::Fail; }
                 };
                 c.cpu.w(0, v);
             }
-            Stop::Hle(0) => return None,
+            Stop::Hle(0) => return Step::Fail,
             Stop::Hle(n) => {
                 let f = super::hle::get(n);
-                let v = super::trap::catch(|| f(vm, c))?.ok()?;
+                let Some(Ok(v)) = super::trap::catch(|| f(vm, c)) else { return Step::Fail };
                 c.cpu.w(0, v);
                 c.cpu.pc = c.cpu.x[30];
                 if c.tail != 0 { c.cpu.x[30] = c.tail; c.tail = 0; }
             }
-            s => { let r = report(vm, c, &s); vm.log(5, "native", &format!("a child fell before it had a program: {r}")); return Some(End::Over(-11)); }
+            s => { let r = report(vm, c, &s); vm.log(5, "native", &format!("a child fell before it had a program: {r}")); return Step::Done(End::Over(-11)); }
         }
     }
 }
@@ -470,7 +564,7 @@ fn ended(vm: &mut Vm, c: &mut Ctx, who: i32, opts: u64, keep: bool) -> Result<(u
     let me = vm.proc().who;
     match exec::ended(vm, who, keep) {
         // (one that is not here still lives)
-        None if !vm.proc().aside.iter().any(|q| q.who.of == me.pid && match who { -1 => true, 0 => q.who.group == me.group, 1.. => q.who.pid == who as u32, _ => q.who.group == who.unsigned_abs() }) => Err(Ok(ECHILD)),
+        None if !vm.proc().aside.iter().any(|q| q.who.of == me.pid && match who { -1 => true, 0 => q.who.group == me.group, 1.. => q.who.pid == who as u32, _ => q.who.group == who.unsigned_abs() }) && !vm.proc().parked.iter().any(|q| who <= 0 || q.pid == who as u32) => Err(Ok(ECHILD)),
         Some(Some(r)) => Ok(r),
         _ if opts & NOHANG != 0 => Ok((0, 0)),
         _ => { c.pend = Pend::Until(u64::MAX); vm.t().wake_at = u64::MAX; Err(Err(Trap::Block(Wait::Io(-1, false)))) }
@@ -487,4 +581,14 @@ pub fn waitid(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     let (pid, k) = match ended(vm, c, who, a[3], a[3] & 0x100_0000 != 0) { Ok(r) => r, Err(r) => return r };
     if a[2] != 0 { sl(a[2], 128).fill(0); if pid != 0 { for (at, v) in [(0, 17), (8, if k < 0 { 2 } else { 1 }), (16, pid), (20, vm.ext.uid()), (24, k.unsigned_abs())] { w32(a[2] + at, v); } } }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn child_harmless_syscalls_property() {
+        for nr in [21u64, 22, 63, 64, 117, 173] { assert!(harmless(nr), "syscall {nr}"); }
+        for nr in [93u64, 94, 221, 260] { assert!(!harmless(nr), "syscall {nr}"); }
+    }
 }
