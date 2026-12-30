@@ -9,7 +9,12 @@ fn back(a: &libc::sockaddr_in) -> Addr { (a.sin_addr.s_addr.to_ne_bytes(), u16::
 pub fn open(udp: bool) -> Result<Sock, i32> {
     let s = sys(unsafe { libc::socket(libc::AF_INET, if udp { libc::SOCK_DGRAM } else { libc::SOCK_STREAM } | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0) } as isize)? as Sock;
     // whoever asks something in two pieces would wait for the answer to the first one before the second goes out
-    if !udp { let on = 1i32; unsafe { libc::setsockopt(s, libc::IPPROTO_TCP, libc::TCP_NODELAY, &on as *const _ as *const _, 4); } }
+    let buf = 524_288i32;
+    unsafe {
+        libc::setsockopt(s, libc::SOL_SOCKET, libc::SO_RCVBUF, &buf as *const _ as *const _, 4);
+        libc::setsockopt(s, libc::SOL_SOCKET, libc::SO_SNDBUF, &buf as *const _ as *const _, 4);
+    }
+    if !udp { let on = 1i32; unsafe { libc::setsockopt(s, libc::IPPROTO_TCP, libc::TCP_NODELAY, &on as *const _ as *const _, 4); libc::setsockopt(s, libc::SOL_SOCKET, libc::SO_KEEPALIVE, &on as *const _ as *const _, 4); } }
     // Java's datagrams may always go to everybody in the network: that is how apps look for a server
     if udp { let on = 1i32; unsafe { libc::setsockopt(s, libc::SOL_SOCKET, libc::SO_BROADCAST, &on as *const _ as *const _, 4); } }
     watch(s);

@@ -10,31 +10,25 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
+pub enum Ask { Install(String), Say(String), Link(String), Net, Fps(u32), Turn, Meter, Full(bool), Game(&'static str), Keymap, Mute, Shot, Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
-    wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
+    wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, side: i32, client: (i32, i32), at: Rect,
     input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
-    /// the sheet with the picture (carry.rs), if there is one: whether every part of it is right, when it was needed last
-    whole: bool, need: Option<Instant>, /* when the last picture came */ came: Option<Instant>, /* when the graphics card has last drawn into the window without us */ alone: Option<Instant>, /* what has come of the picture that is on its way */ parts: carry::Parts, /* a part of the window that has to be drawn again */ again: Rect, 
-    /// the moment of the fine clock before which the next picture is not to be seen
-    when: i64, /* the computer has not been described yet */ about: bool,
-    net: bool, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
+    whole: bool, need: Option<Instant>, came: Option<Instant>, alone: Option<Instant>, parts: carry::Parts, again: Rect,
+    when: i64, about: bool,
+    net: bool, muted: bool, collapsed: bool, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
     turn: Option<*mut dyn FnMut() -> u64>, helper: H, first: Option<Instant>, drawn: bool, next: H,
-    /// where the window of a process was that has broken, for the one that comes after it
     place: Rect,
-    /// the window fills the monitor; it is to do that once it shows itself; the bar lies over the picture meanwhile; where the window was before
     big: bool, wish: bool, up: bool, back: Rect,
-    /// the device was turned to this size, and the window follows with the first picture; pixels of the window for one of the device
-    later: Option<(i32, i32)>, zoom: f32, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
-    /// keys that are down, whether somebody writes text, whether the character of the last key is not wanted
-    /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
-    game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
+    later: Option<(i32, i32)>, zoom: f32, wide: bool, askew: bool,
+    held: Vec<(usize, i32)>, half: bool, caret: [i32; 4], typing: bool, mute: bool,
+    game: bool, how: u8, mouse: (i32, i32), moved: Option<Instant>, gone: bool,
 }
 static mut S: State = State {
-    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
+    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 30, side: 36, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
-    net: true, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
+    net: true, muted: false, collapsed: false, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
     big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
@@ -57,9 +51,10 @@ fn frame(w: i32, h: i32) -> (i32, i32) { let mut r = Rect { l: 0, t: 0, r: w, b:
 pub fn fit() -> (i32, i32, i32) {
     let mut a = Rect::default();
     unsafe { SystemParametersInfoW(0x30, 0, &mut a, 0); }
-    let bar = 44 * dpi() / 96;
+    let bar = 30 * dpi() / 96;
+    let side = 36 * dpi() / 96;
     let l = [(720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213), (432, 768, 192)];
-    l.into_iter().find(|s| { let (w, h) = frame(s.0, s.1 + bar); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
+    l.into_iter().find(|s| { let (w, h) = frame(s.0 + side, s.1 + bar); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
 }
 /// Does a picture of this size have to grow a lot to fill the monitor?
 pub fn grows(w: i32, h: i32) -> bool { unsafe { GetSystemMetrics(0) * 5 >= w * 6 && GetSystemMetrics(1) * 5 >= h * 6 } }
@@ -83,7 +78,7 @@ pub fn shows(lies: bool) -> Option<(i32, i32, i32)> {
         if o == 0 || IsIconic(o) != 0 || GetWindowLongPtrW(o, -16) & 0xc0_0000 == 0 { return None; }
         let mut r = Rect::default();
         GetClientRect(o, &mut r);
-        let (w, h) = (r.r, r.b - 44 * dpi() / 96);
+        let (w, h) = (r.r - 36 * dpi() / 96, r.b - 30 * dpi() / 96);
         let n = if IsZoomed(o) == 0 { w.min(h) } else if lies { h.min(w * 9 / 16) } else { w.min(h * 9 / 16) };
         Some(enough(n)).filter(|x| x.0 > fit().0)
     }
@@ -104,15 +99,15 @@ pub fn open(w: i32, h: i32, net: bool) {
         let t = s();
         t.dev = (w, h);
         t.net = net;
-        t.bar = 44 * dpi() / 96;
+        t.bar = 30 * dpi() / 96;
+        t.side = 36 * dpi() / 96;
         t.tick = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
         if t.tick == 0 { t.tick = CreateWaitableTimerExW(0, 0, 0, 0x1f_0003); }
-        let (fw, fh) = frame(w, h + t.bar);
+        let (fw, fh) = frame(w + t.side, h + t.bar);
         let mut a = Rect::default();
         SystemParametersInfoW(0x30, 0, &mut a, 0);
-        // a screen that was asked for and is too big starts scaled
         let k = ((a.b - a.t) as f32 / fh as f32).min((a.r - a.l) as f32 / fw as f32).min(1.);
-        let (fw, fh) = if k < 1. { frame((w as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32) } else { (fw, fh) };
+        let (fw, fh) = if k < 1. { frame(((w + t.side) as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32) } else { (fw, fh) };
         t.zoom = k;
         t.wnd = CreateWindowExW(0x10, name.as_ptr(), name.as_ptr(), STYLE, (a.l + a.r - fw) / 2, (a.t + a.b - fh) / 2, fw, fh, 0, 0, inst, 0);
         ime(false);
@@ -122,6 +117,8 @@ pub fn open(w: i32, h: i32, net: bool) {
 }
 /// Where the bar begins. When the window fills the monitor there is none, unless the mouse asks for it at the lower edge.
 fn bar_top() -> i32 { let t = s(); t.client.1 - if t.big && !t.up { 0 } else { t.bar } }
+fn side_w() -> i32 { let t = s(); if t.big && !t.up { 0 } else if t.collapsed { (t.side * 2 / 5).max(14) } else { t.side } }
+fn side_left() -> i32 { let t = s(); t.client.0 - side_w() }
 /// The monitor that shows this window: all of it, or without the bar of tasks.
 unsafe fn monitor_of(w: H, all: bool) -> Rect { let mut i = [0i32; 10]; i[0] = 40; if GetMonitorInfoW(MonitorFromWindow(w, 2), i.as_mut_ptr()) == 0 { let mut a = Rect::default(); SystemParametersInfoW(0x30, 0, &mut a, 0); return a; } let k = if all { 1 } else { 5 }; Rect { l: i[k], t: i[k + 1], r: i[k + 2], b: i[k + 3] } }
 /// Give the window the shape of the device, around the middle of `r` and as far as there is room on the monitor.
@@ -130,8 +127,9 @@ unsafe fn shape(r: Rect) {
     let a = monitor_of(t.wnd, false);
     let (w, h) = (t.dev.0 as f32, t.dev.1 as f32);
     let edge = frame(0, 0);
-    let k = t.zoom.min((a.r - a.l - edge.0) as f32 / w).min((a.b - a.t - edge.1 - t.bar) as f32 / h).max(0.1);
-    let (fw, fh) = frame((w * k).round() as i32, (h * k).round() as i32 + t.bar);
+    let sw = side_w();
+    let k = t.zoom.min((a.r - a.l - edge.0 - sw) as f32 / w).min((a.b - a.t - edge.1 - t.bar) as f32 / h).max(0.1);
+    let (fw, fh) = frame((w * k).round() as i32 + sw, (h * k).round() as i32 + t.bar);
     let x = ((r.l + r.r - fw) / 2).min(a.r - fw).max(a.l);
     let y = ((r.t + r.b - fh) / 2).min(a.b - fh).max(a.t);
     SetWindowPos(t.wnd, 0, x, y, fw, fh, 0x14);
@@ -226,7 +224,7 @@ fn layout() {
     let mut r = Rect::default();
     unsafe { GetClientRect(t.wnd, &mut r); }
     t.client = (r.r, r.b);
-    t.at = inside((t.client.0, t.client.1 - if t.big { 0 } else { t.bar }), t.dev);
+    t.at = inside((if t.big { t.client.0 } else { side_left() }, if t.big { t.client.1 } else { bar_top() }), t.dev);
 }
 /// Where a device of this size is seen in so much room
 fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
@@ -238,7 +236,7 @@ fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
     Rect { l, t: y, r: l + aw, b: y + ah }
 }
 /// The same for the window of another process, which does not fill the monitor (check.rs presses there)
-pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - 44 * dpi() / 96), dev) }
+pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r - 36 * dpi() / 96, r.b - 30 * dpi() / 96), dev) }
 /// Does the picture fit as it is? Otherwise it is scaled, and that needs all of it.
 fn fits() -> bool { let t = s(); (t.at.r - t.at.l, t.at.b - t.at.t) == t.dev }
 /// The way from the sheet into the window, for this part of the picture or all of it
@@ -313,33 +311,158 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
     if parts.all().contains(&IRect::new(0, 0, w, h)) { t.whole = true; }
     if t.shown && (t.whole || fits()) { carry::go(job(Some(parts)), t.when); }
 }
-const BUTTONS: usize = 6;
-/// Where they begin, in hundredths of the width
-const PARTS: [i32; BUTTONS + 1] = [0, 13, 26, 41, 63, 81, 100];
-/// The rates to choose from (tinydroid.Prefs has the same ones)
+const BOTTOM: i32 = 3;
+const SIDE_BTNS: i32 = 9;
 const RATES: [u32; 5] = [0, 30, 60, 90, 120];
-/// The middle of a button, in hundredths of the width (check.rs presses them)
-pub fn middle(i: i32) -> i32 { (PARTS[i as usize] + PARTS[i as usize + 1]) / 2 }
-fn button(x: i32, y: i32) -> i32 { let t = s(); if y < bar_top() || y >= t.client.1 || x < 0 || x >= t.client.0 { -1 } else { let p = x * 100 / t.client.0.max(1); PARTS.iter().rposition(|q| *q <= p).unwrap_or(0).min(BUTTONS - 1) as i32 } }
+pub fn middle(i: i32) -> i32 { match i { 0 => 33, 1 => 50, _ => 67 } }
+fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, i: i32) -> Rect {
+    let bt = client.1 - if big && !up { 0 } else { bar };
+    let sw = if big && !up { 0 } else if collapsed { (side * 2 / 5).max(14) } else { side };
+    let sl = client.0 - sw;
+    if i < BOTTOM {
+        if bt >= client.1 { return Rect::default(); }
+        let bw = (sl / 3).min(bar * 2).max(24);
+        let x0 = (sl - bw * BOTTOM) / 2;
+        return Rect { l: x0 + i * bw, t: bt, r: x0 + (i + 1) * bw, b: client.1 };
+    }
+    if sw <= 0 { return Rect::default(); }
+    let si = i - BOTTOM;
+    if collapsed {
+        return if si == 0 { Rect { l: sl, t: 0, r: client.0, b: bt.min(bar * 2) } } else { Rect::default() };
+    }
+    let bh = (side.min(bt / SIDE_BTNS.max(1))).max(20);
+    Rect { l: sl, t: si * bh, r: client.0, b: ((si + 1) * bh).min(bt) }
+}
+fn btn_rect(i: i32) -> Rect { let t = s(); btn_rect_for(t.client, t.bar, t.side, t.collapsed, t.big, t.up, i) }
+fn hit_button(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, x: i32, y: i32) -> i32 {
+    for i in 0..(BOTTOM + SIDE_BTNS) {
+        let r = btn_rect_for(client, bar, side, collapsed, big, up, i);
+        if r.r > r.l && r.b > r.t && x >= r.l && x < r.r && y >= r.t && y < r.b { return i; }
+    }
+    -1
+}
+fn button(x: i32, y: i32) -> i32 { let t = s(); hit_button(t.client, t.bar, t.side, t.collapsed, t.big, t.up, x, y) }
+fn tip_text(i: i32, t: &State) -> String {
+    match i {
+        0 => tr!("Back").into(),
+        1 => tr!("Home").into(),
+        2 => "Recents".into(),
+        3 => if t.collapsed { "Show tools" } else { "Hide tools" }.into(),
+        4 => tr!("Open APK").into(),
+        5 => "Keymap (Ctrl+Shift+F9)".into(),
+        6 => tr!("Rotate screen").into(),
+        7 => if t.muted { "Unmute" } else { "Mute" }.into(),
+        8 => "Screenshot".into(),
+        9 => if t.net { tr!("Network on") } else { tr!("Network off") }.into(),
+        10 => if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) },
+        11 => if t.big { tr!("Window") } else { tr!("Full screen") }.into(),
+        _ => String::new(),
+    }
+}
+unsafe fn draw_icon(dc: H, id: i32, r: Rect, col: u32, t: &State) {
+    let cx = (r.l + r.r) / 2;
+    let cy = (r.t + r.b) / 2;
+    let sz = ((r.r - r.l).min(r.b - r.t) * 22 / 100).clamp(4, 7);
+    let pen = CreatePen(0, (sz / 4).max(1), col);
+    let old_p = SelectObject(dc, pen);
+    let old_b = SelectObject(dc, GetStockObject(5));
+    let line = |x1: i32, y1: i32, x2: i32, y2: i32| { MoveToEx(dc, x1, y1, std::ptr::null_mut()); LineTo(dc, x2, y2); };
+    match id {
+        0 => { line(cx + sz, cy, cx - sz, cy); line(cx - sz, cy, cx - sz / 4, cy - sz * 2 / 3); line(cx - sz, cy, cx - sz / 4, cy + sz * 2 / 3); }
+        1 => { Ellipse(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1); }
+        2 => { RoundRect(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1, 3, 3); }
+        3 => {
+            let d = if t.collapsed { -1 } else { 1 };
+            line(cx - d * sz / 2, cy - sz * 2 / 3, cx + d * sz / 2, cy);
+            line(cx + d * sz / 2, cy, cx - d * sz / 2, cy + sz * 2 / 3);
+        }
+        4 => {
+            Rectangle(dc, cx - sz, cy - sz / 2, cx + sz + 1, cy + sz);
+            line(cx - sz, cy - sz / 2, cx - sz / 2, cy - sz);
+            line(cx - sz / 2, cy - sz, cx, cy - sz / 2);
+        }
+        5 => {
+            RoundRect(dc, cx - sz, cy - sz * 2 / 3, cx + sz + 1, cy + sz * 2 / 3 + 1, 3, 3);
+            line(cx - sz / 2, cy - 1, cx - sz / 2, cy + 2);
+            line(cx, cy - 1, cx, cy + 2);
+            line(cx + sz / 2, cy - 1, cx + sz / 2, cy + 2);
+        }
+        6 => {
+            Ellipse(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1);
+            line(cx + sz - 2, cy - sz, cx + sz + 1, cy - sz / 3);
+            line(cx + sz + 1, cy - sz / 3, cx + sz / 2, cy - sz / 3);
+        }
+        7 => {
+            Rectangle(dc, cx - sz, cy - sz / 3, cx - sz / 3, cy + sz / 3 + 1);
+            line(cx - sz / 3, cy - sz / 3, cx + sz / 3, cy - sz * 3 / 4);
+            line(cx + sz / 3, cy - sz * 3 / 4, cx + sz / 3, cy + sz * 3 / 4);
+            line(cx + sz / 3, cy + sz * 3 / 4, cx - sz / 3, cy + sz / 3);
+            if t.muted { line(cx + sz / 2, cy - sz / 2, cx + sz, cy + sz / 2); line(cx + sz, cy - sz / 2, cx + sz / 2, cy + sz / 2); }
+            else { line(cx + sz * 2 / 3, cy - sz / 2, cx + sz, cy); line(cx + sz, cy, cx + sz * 2 / 3, cy + sz / 2); }
+        }
+        8 => {
+            RoundRect(dc, cx - sz, cy - sz * 2 / 3, cx + sz + 1, cy + sz * 2 / 3 + 1, 3, 3);
+            Ellipse(dc, cx - sz / 2, cy - sz / 2, cx + sz / 2 + 1, cy + sz / 2 + 1);
+        }
+        9 => {
+            Ellipse(dc, cx - sz, cy - sz, cx + sz + 1, cy + sz + 1);
+            line(cx - sz, cy, cx + sz, cy);
+            line(cx, cy - sz, cx, cy + sz);
+            if !t.net { line(cx - sz, cy - sz, cx + sz, cy + sz); }
+        }
+        10 => {
+            line(cx - sz, cy - sz / 2, cx + sz, cy - sz / 2);
+            line(cx - sz, cy + sz / 2, cx + sz, cy + sz / 2);
+            Rectangle(dc, cx - sz / 2, cy - sz, cx, cy);
+            Rectangle(dc, cx + sz / 4, cy, cx + sz * 3 / 4, cy + sz);
+        }
+        11 => {
+            line(cx - sz, cy - sz / 3, cx - sz, cy - sz); line(cx - sz, cy - sz, cx - sz / 3, cy - sz);
+            line(cx + sz / 3, cy - sz, cx + sz, cy - sz); line(cx + sz, cy - sz, cx + sz, cy - sz / 3);
+            line(cx - sz, cy + sz / 3, cx - sz, cy + sz); line(cx - sz, cy + sz, cx - sz / 3, cy + sz);
+            line(cx + sz / 3, cy + sz, cx + sz, cy + sz); line(cx + sz, cy + sz, cx + sz, cy + sz / 3);
+        }
+        _ => {}
+    }
+    SelectObject(dc, old_b);
+    SelectObject(dc, old_p);
+    DeleteObject(pen);
+}
 unsafe fn draw_bar(dc: H) {
     let t = s();
-    // smaller letters in a window that is not so wide
-    if t.font == 0 { t.font = CreateFontW(-(15 * t.bar / 44).min(t.client.0 / 40).max(9), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()); }
-    let (dark, lit) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT));
-    let old = SelectObject(dc, t.font);
-    SetBkMode(dc, 1);
-    let rate = if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) };
-    for (i, n) in [tr!("Back"), tr!("Home"), tr!("Open APK"), if t.net { tr!("Network on") } else { tr!("Network off") }, &rate, if t.big { tr!("Window") } else { tr!("Full screen") }].iter().enumerate() {
-        let mut r = Rect { l: t.client.0 * PARTS[i] / 100, t: bar_top(), r: t.client.0 * PARTS[i + 1] / 100, b: t.client.1 };
-        FillRect(dc, &r, if t.hover == i as i32 { lit } else { dark });
-        SetTextColor(dc, if i == 3 && !t.net { DIM } else { LIGHT });
-        DrawTextW(dc, wide(n).as_ptr(), -1, &mut r, 0x8025);
+    let (bt, sl) = (bar_top(), side_left());
+    if t.font == 0 { t.font = CreateFontW(-(11 * t.bar / 30).max(9), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()); }
+    let (dark, lit, sep) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT), CreateSolidBrush(0x302018));
+    if bt < t.client.1 {
+        FillRect(dc, &Rect { l: 0, t: bt, r: t.client.0, b: t.client.1 }, dark);
+        FillRect(dc, &Rect { l: 0, t: bt, r: t.client.0, b: bt + 1 }, sep);
     }
-    SelectObject(dc, old);
+    if sl < t.client.0 {
+        FillRect(dc, &Rect { l: sl, t: 0, r: t.client.0, b: bt }, dark);
+        FillRect(dc, &Rect { l: sl, t: 0, r: sl + 1, b: bt }, sep);
+    }
+    for i in 0..(BOTTOM + SIDE_BTNS) {
+        let r = btn_rect(i);
+        if r.r <= r.l || r.b <= r.t { continue; }
+        if t.hover == i { FillRect(dc, &r, lit); }
+        let col = if (i == 9 && !t.net) || (i == 7 && t.muted) { DIM } else { LIGHT };
+        draw_icon(dc, i, r, col, t);
+    }
+    if bt < t.client.1 && t.hover >= 0 {
+        let tip = tip_text(t.hover, t);
+        if !tip.is_empty() {
+            let old = SelectObject(dc, t.font);
+            SetBkMode(dc, 1);
+            SetTextColor(dc, LIGHT);
+            let mut tr = Rect { l: 8, t: bt + 1, r: btn_rect(0).l.max(80) - 4, b: t.client.1 };
+            if tr.r > tr.l + 20 { DrawTextW(dc, wide(&tip).as_ptr(), -1, &mut tr, 0x8024); }
+            SelectObject(dc, old);
+        }
+    }
     DeleteObject(dark);
     DeleteObject(lit);
+    DeleteObject(sep);
 }
-/// Which rate, and what else there is to choose: a menu over the button
 unsafe fn choose() {
     let t = s();
     let m = CreatePopupMenu();
@@ -349,14 +472,15 @@ unsafe fn choose() {
     more(0x800, 0, "");
     for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
     more(0x800, 0, "");
-    for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11")] { more(0, id, &format!("{x}\t{key}")); }
-    let mut p = Point { x: t.client.0 * PARTS[5] / 100, y: bar_top() - 8 };
+    for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11"), (13, "Volume Up", ""), (14, "Volume Down", "")] { let lbl = if key.is_empty() { x.to_string() } else { format!("{x}\t{key}") }; more(0, id, &lbl); }
+    let r = btn_rect(10);
+    let mut p = Point { x: r.l - 4, y: r.t.max(8) };
     ClientToScreen(t.wnd, &mut p);
-    // it answers when something was chosen; meanwhile the device goes on with a timer
-    let i = TrackPopupMenu(m, 0x128, p.x, p.y, 0, t.wnd, 0);
+    let i = TrackPopupMenu(m, 0x10a, p.x, p.y, 0, t.wnd, 0);
     DestroyMenu(m);
-    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
+    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 13 => key(24), 14 => key(25), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
 }
+pub fn muted(on: bool) { let t = s(); if t.muted != on { t.muted = on; if t.shown { bar_changed(); } } }
 /// Which of the three was chosen for games: 0 as the app is, 1 always, 2 never
 pub fn chosen(n: u8) { s().how = n; }
 unsafe fn toggle() { let on = !s().big; fill(on); s().asks.push(Ask::Full(on)); }
@@ -395,7 +519,12 @@ pub fn beat(now: u64, hz: u32, game: bool) -> Option<(u64, u64, u64)> {
 /// The next picture has to wait so long (ns) until somebody may see it.
 pub fn hold(ns: u64) { s().when = if ns == 0 { 0 } else { carry::after(ns) }; }
 /// The buttons at the bottom say something else now.
-pub fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
+pub fn bar_changed() {
+    let t = s();
+    let rb = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 };
+    let rs = Rect { l: side_left(), t: 0, r: t.client.0, b: t.client.1 };
+    unsafe { InvalidateRect(t.wnd, &rb, 0); InvalidateRect(t.wnd, &rs, 0); }
+}
 fn map_point(a: Rect, dev: (i32, i32), x: i32, y: i32) -> (f32, f32) { ((x - a.l) as f32 * dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * dev.1 as f32 / (a.b - a.t).max(1) as f32) }
 fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); map_point(t.at, t.dev, x, y) }
 /// Shift, Ctrl and the left Alt as Android counts them
@@ -454,8 +583,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (c, v) = (t.client, t.at);
             let black = CreateSolidBrush(if t.big { 0 } else { DARK });
             // the bar first: the picture leaves it out
-            if bar_top() < c.1 { draw_bar(dc); }
-            for r in [Rect { l: 0, t: 0, r: c.0, b: v.t }, Rect { l: 0, t: v.b, r: c.0, b: bar_top() }, Rect { l: 0, t: v.t, r: v.l, b: v.b }, Rect { l: v.r, t: v.t, r: c.0, b: v.b.min(bar_top()) }] { if r.r > r.l && r.b > r.t { FillRect(dc, &r, black); } }
+            if bar_top() < c.1 || side_left() < c.0 { draw_bar(dc); }
+            for r in [Rect { l: 0, t: 0, r: side_left(), b: v.t }, Rect { l: 0, t: v.b, r: side_left(), b: bar_top() }, Rect { l: 0, t: v.t, r: v.l, b: v.b }, Rect { l: v.r, t: v.t, r: side_left(), b: v.b.min(bar_top()) }] { if r.r > r.l && r.b > r.t { FillRect(dc, &r, black); } }
             DeleteObject(black);
             // without the picture the device has to draw that part again
             let q = Rect { l: p.rc.l.max(v.l) - v.l, t: p.rc.t.max(v.t) - v.t, r: p.rc.r.min(v.r) - v.l, b: p.rc.b.min(v.b) - v.t };
@@ -485,8 +614,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
         0x200 => {
             if at != t.mouse || t.moved.is_none() { t.mouse = at; t.moved = Some(Instant::now()); if t.gone { t.gone = false; SetCursor(LoadCursorW(0, 32512)); } }
             if t.big && !t.down {
-                // the bar comes when the mouse is at the lower edge, and goes when it leaves
-                let up = at.1 >= t.client.1 - if t.up { t.bar * 3 / 2 } else { 3 };
+                let up = at.1 >= t.client.1 - if t.up { t.bar * 3 / 2 } else { 4 } || at.0 >= t.client.0 - if t.up { t.side * 3 / 2 } else { 4 };
                 if up != t.up { t.up = true; bar_changed(); t.up = up; }
             }
             if t.down {
@@ -504,7 +632,23 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (d, p) = (std::mem::take(&mut t.down), std::mem::replace(&mut t.press, -1));
             ReleaseCapture();
             if d { let p = point(at.0, at.1); t.input.push(In::Touch(1, p.0, p.1)); }
-            if p >= 0 && p == i { match i { 0 => key(4), 1 => key(3), 2 => pick(None), 3 => t.asks.push(Ask::Net), 4 => choose(), _ => toggle() } }
+            if p >= 0 && p == i {
+                match i {
+                    0 => key(4),
+                    1 => key(3),
+                    2 => key(187),
+                    3 => { t.collapsed = !t.collapsed; layout(); InvalidateRect(w, std::ptr::null(), 0); }
+                    4 => pick(None),
+                    5 => t.asks.push(Ask::Keymap),
+                    6 => t.asks.push(Ask::Turn),
+                    7 => t.asks.push(Ask::Mute),
+                    8 => t.asks.push(Ask::Shot),
+                    9 => t.asks.push(Ask::Net),
+                    10 => choose(),
+                    11 => toggle(),
+                    _ => {}
+                }
+            }
             return 0;
         }
         0x215 => { if t.down { t.down = false; t.input.push(In::Touch(3, 0., 0.)); } return 0; }
@@ -990,6 +1134,24 @@ mod tests {
                 assert!((x0 - 0.0).abs() < 1e-3 && (y0 - 0.0).abs() < 1e-3);
                 assert!((x1 - dev.0 as f32).abs() < 1e-2 && (y1 - dev.1 as f32).abs() < 1e-2);
                 assert!((xm - dev.0 as f32 / 2.0).abs() <= 2.0 && (ym - dev.1 as f32 / 2.0).abs() <= 2.0);
+            }
+        }
+    }
+    #[test]
+    fn compact_bars_layout_properties() {
+        let (bar, side) = (30, 36);
+        for &(cw, ch) in &[(516, 884), (1316, 750), (1920, 1080)] {
+            for collapsed in [false, true] {
+                for i in 0..(BOTTOM + SIDE_BTNS) {
+                    let r = btn_rect_for((cw, ch), bar, side, collapsed, false, false, i);
+                    if collapsed && i > BOTTOM {
+                        assert_eq!(r, Rect::default());
+                    } else {
+                        assert!(r.r > r.l && r.b > r.t && r.l >= 0 && r.t >= 0 && r.r <= cw && r.b <= ch);
+                        assert_eq!(hit_button((cw, ch), bar, side, collapsed, false, false, (r.l + r.r) / 2, (r.t + r.b) / 2), i);
+                    }
+                }
+                assert_eq!(hit_button((cw, ch), bar, side, collapsed, true, false, cw - 2, ch - 2), -1);
             }
         }
     }

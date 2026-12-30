@@ -184,6 +184,14 @@ extern "system" {
     pub fn BitBlt(dc: H, x: i32, y: i32, w: i32, h: i32, from: H, sx: i32, sy: i32, op: u32) -> i32;
     pub fn GdiFlush() -> i32;
     pub fn CreateSolidBrush(c: u32) -> H;
+    pub fn CreatePen(style: i32, width: i32, c: u32) -> H;
+    pub fn GetStockObject(i: i32) -> H;
+    pub fn MoveToEx(dc: H, x: i32, y: i32, p: *mut Point) -> i32;
+    pub fn LineTo(dc: H, x: i32, y: i32) -> i32;
+    pub fn Rectangle(dc: H, l: i32, t: i32, r: i32, b: i32) -> i32;
+    pub fn RoundRect(dc: H, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> i32;
+    pub fn Ellipse(dc: H, l: i32, t: i32, r: i32, b: i32) -> i32;
+    pub fn Polygon(dc: H, p: *const Point, n: i32) -> i32;
     pub fn DeleteObject(o: H) -> i32;
     pub fn SelectObject(dc: H, o: H) -> H;
     pub fn SetTextColor(dc: H, c: u32) -> u32;

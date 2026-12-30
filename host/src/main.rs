@@ -1002,6 +1002,24 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                     if card && w::most().map_or(false, |s| s.0 > o.cfg.w) { tinydroid_core::fw::sysui::toast(&mut m.vm, tr!("The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back."), 6000); }
                 }
                 Ask::Game(how) => m.game(how),
+                Ask::Keymap => m.tell("Ltinydroid/KeyEditor;", "toggle(Ljava/lang/String;)V", ""),
+                Ask::Mute => {
+                    let on = os::MUTE.load(std::sync::atomic::Ordering::Relaxed) == 0;
+                    os::MUTE.store(on as u32, std::sync::atomic::Ordering::Relaxed);
+                    w::muted(on);
+                }
+                Ask::Shot => {
+                    if let Some(px) = m.grab() {
+                        let (sw, sh) = (m.size().0 as usize, m.size().1 as usize);
+                        let dir = format!("{}\\storage\\emulated\\0\\Pictures", o.data);
+                        let _ = std::fs::create_dir_all(&dir);
+                        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+                        let path = format!("{dir}\\Tinydroid-{ts}.png");
+                        let png = tinydroid_core::gfx::image::encode_png(sw, sh, false, &|x, y| px[y * sw + x]);
+                        let msg = if std::fs::write(&path, png).is_ok() { format!("Saved screenshot: Tinydroid-{ts}.png") } else { "Screenshot failed".into() };
+                        tinydroid_core::fw::sysui::toast(&mut m.vm, &msg, 3500);
+                    }
+                }
                 Ask::Net => { let on = !o.cfg.net; let _ = std::fs::write(format!("{}\\network", std::env::var("TINYDROID_DATA").unwrap_or_default()), if on { "1" } else { "0" }); go(&guest, &mut m, &mut adb) }
                 // an app in front gets the time to save, as if somebody had pressed Home
                 Ask::Close => { if guest.is_empty() || close.is_some() { end(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }

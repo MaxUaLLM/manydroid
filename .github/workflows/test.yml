@@ -23,7 +23,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: manydroid-linux-x86_64, path: out/manydroid-linux-x86_64.tar.xz, compression-level: 0 }
       - uses: actions/upload-artifact@v4
-        with: { name: manydroid-windows-x86_64, path: out/manydroid-windows-x86_64.zip, compression-level: 0 }
+        with: { name: manydroid-windows-x86_64, path: out/manydroid-windows-x86_64, compression-level: 6 }
   devices:
     needs: build
     strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-24.04, name: manydroid-linux-x86_64 }, { os: windows-2022, name: manydroid-windows-x86_64 }] } }
@@ -33,8 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
-        with: { name: "${{ matrix.name }}" }
-      - run: if [ -f ${{ matrix.name }}.zip ]; then python -m zipfile -e ${{ matrix.name }}.zip .; else tar -xJf ${{ matrix.name }}.tar.xz; fi
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}" }
+      - run: if [ -f ${{ matrix.name }}/${{ matrix.name }}.tar.xz ]; then tar -xJf ${{ matrix.name }}/${{ matrix.name }}.tar.xz; fi
       - run: curl -fsSL --retry 3 -o app.apk https://f-droid.org/repo/org.billthefarmer.editor_198.apk || curl -fsSL -o app.apk https://f-droid.org/archive/org.billthefarmer.editor_198.apk
       - run: python -I tests/many.py ${{ matrix.name }} app.apk
         env: { PYTHONUTF8: 1 }
