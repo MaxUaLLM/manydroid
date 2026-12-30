@@ -20,4 +20,8 @@ fn main() {
     if !own.is_empty() { println!("cargo:rerun-if-changed={own}"); }
     let b = if own.is_empty() { vec![] } else { std::fs::read(&own).expect("TINYDROID_OWN") };
     std::fs::write(format!("{}/own.zip", std::env::var("OUT_DIR").unwrap()), b).unwrap();
+    let sha = std::env::var("GITHUB_SHA").ok().filter(|s| s.len() >= 7).map(|s| s[..7].to_string()).or_else(|| {
+        std::process::Command::new("git").args(["rev-parse", "--short=7", "HEAD"]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    }).unwrap_or_else(|| "dev".into());
+    println!("cargo:rustc-env=TINYDROID_SHA={sha}");
 }

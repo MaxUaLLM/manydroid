@@ -166,7 +166,12 @@ impl Net {
         match s.st { St::Dead(_) => return 0x1d, St::New if !s.udp => return 0x14, St::Connecting | St::Asking(_) => return 0, _ => {} }
         sock::ready(s.fd) | !s.mail.is_empty() as u16
     }
-    pub fn error(&mut self, h: i32) -> i32 { match self.s(h) { Ok(S { st: St::Dead(e), .. }) => *e, Ok(_) => 0, Err(e) => e } }
+    pub fn error(&mut self, h: i32) -> i32 {
+        match self.s(h) {
+            Ok(s) => { s.go(); if let St::Dead(e) = s.st { e } else { 0 } }
+            Err(e) => e,
+        }
+    }
     pub fn avail(&mut self, h: i32) -> usize { match self.s(h) { Ok(s) => { if let Some(m) = s.mail.front() { return m.1.len(); } s.go(); if s.udp || s.st == St::Open { sock::avail(s.fd) } else { 0 } } Err(_) => 0 } }
     pub fn udp(&mut self, h: i32) -> bool { self.s(h).map_or(false, |s| s.udp) }
     pub fn name(&mut self, h: i32, peer: bool) -> Option<(Vec<u8>, u16)> {

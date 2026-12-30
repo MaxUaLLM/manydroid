@@ -2,10 +2,9 @@ use super::api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-pub const ICONS: [&str; 16] = [
+pub const ICONS: [&str; 15] = [
     include_str!("../../../assets/icons/arrow-left.svg"),
     include_str!("../../../assets/icons/circle.svg"),
-    include_str!("../../../assets/icons/square.svg"),
     include_str!("../../../assets/icons/chevron-right.svg"),
     include_str!("../../../assets/icons/folder-plus.svg"),
     include_str!("../../../assets/icons/gamepad-2.svg"),

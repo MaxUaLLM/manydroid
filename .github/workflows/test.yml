@@ -5,7 +5,7 @@ on:
     branches: [manydroid, main]
   pull_request:
   workflow_dispatch:
-permissions: { contents: read }
+permissions: { contents: write }
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   build:
@@ -24,6 +24,12 @@ jobs:
         with: { name: manydroid-linux-x86_64, path: out/manydroid-linux-x86_64.tar.xz, compression-level: 0 }
       - uses: actions/upload-artifact@v4
         with: { name: manydroid-windows-x86_64, path: out/manydroid-windows-x86_64, compression-level: 6 }
+      - if: github.event_name == 'push'
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          SHA="${GITHUB_SHA::7}"
+          printf '%s\n' "$SHA" > out/version.txt
+          gh release create latest --prerelease --title "Latest Build" --notes "Commit $SHA" out/manydroid-windows-x86_64.zip out/manydroid-linux-x86_64.tar.xz out/version.txt --repo "$GITHUB_REPOSITORY" || (gh release edit latest --notes "Commit $SHA" --repo "$GITHUB_REPOSITORY" && gh release upload latest --clobber out/manydroid-windows-x86_64.zip out/manydroid-linux-x86_64.tar.xz out/version.txt --repo "$GITHUB_REPOSITORY")
   devices:
     needs: build
     strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-24.04, name: manydroid-linux-x86_64 }, { os: windows-2022, name: manydroid-windows-x86_64 }] } }

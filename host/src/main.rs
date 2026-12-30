@@ -29,6 +29,7 @@ mod os;
 mod os;
 mod roam;
 mod serve;
+mod update;
 mod web;
 mod card;
 mod vault; mod tally;
@@ -301,6 +302,7 @@ fn main() {
             s => { o.apk = s.into(); i -= 1; }
         }
     }
+    update::cleanup();
     // the system image lies next to the program, or at the top of the source tree
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let home = [exe.clone(), exe.join("../.."), ".".into()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or(exe);
@@ -936,6 +938,13 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     let (mut behind, mut heavy) = (0u32, false);
     let mut close: Option<std::time::Instant> = None;
     let mut muted = false;
+    let upd_found: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>> = Default::default();
+    let upd_msg: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
+    let mut upd_pending: Option<(String, String)> = None;
+    if o.cfg.net && o.open.is_none() {
+        let f = upd_found.clone();
+        update::check_async(move |sha, url| { *f.lock().unwrap() = Some((sha, url)); });
+    }
     // what became of the app before this one
     let mut died = o.died.as_ref().map(|c| tr!("The app stopped while opening (code {0}).", c)).or_else(|| Some(match (o.rose?.0 == os::STUCK, o.open.is_some()) {
         (true, true) => tr!("The app got stuck and was opened again."), (true, false) => tr!("The app got stuck."),
@@ -1020,6 +1029,26 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                         tinydroid_core::fw::sysui::toast(&mut m.vm, &msg, 3500);
                     }
                 }
+                Ask::Update => {
+                    if let Some((sha, url)) = upd_pending.clone() {
+                        tinydroid_core::fw::sysui::toast(&mut m.vm, &format!("Downloading update ({sha})..."), 5000);
+                        let msg = upd_msg.clone();
+                        std::thread::spawn(move || {
+                            match update::apply(&url) {
+                                Ok(exe) => { let _ = std::process::Command::new(exe).spawn(); std::process::exit(0); }
+                                Err(e) => { *msg.lock().unwrap() = Some(format!("Update failed: {e}")); }
+                            }
+                        });
+                    } else {
+                        tinydroid_core::fw::sysui::toast(&mut m.vm, "Checking for updates...", 2500);
+                        let (f, msg) = (upd_found.clone(), upd_msg.clone());
+                        std::thread::spawn(move || match update::check_now() {
+                            Ok(Some((sha, url))) => { *f.lock().unwrap() = Some((sha, url)); }
+                            Ok(None) => { *msg.lock().unwrap() = Some(format!("Up to date ({})", update::BUILD_SHA)); }
+                            Err(e) => { *msg.lock().unwrap() = Some(format!("Update check failed: {e}")); }
+                        });
+                    }
+                }
                 Ask::Net => { let on = !o.cfg.net; let _ = std::fs::write(format!("{}\\network", std::env::var("TINYDROID_DATA").unwrap_or_default()), if on { "1" } else { "0" }); go(&guest, &mut m, &mut adb) }
                 // an app in front gets the time to save, as if somebody had pressed Home
                 Ask::Close => { if guest.is_empty() || close.is_some() { end(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }
@@ -1043,7 +1072,16 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
             behind = if late * 2 > seen && seen < 56 { behind + 1 } else { behind.saturating_sub((seen > 0) as u32) };
             if behind == 30 && !heavy && x.min(y) > w::fit().0 { heavy = true; m.tell("Ltinydroid/Prefs;", "heavy(Ljava/lang/String;)V", &format!("{}{}", x.min(y), if os::battery().is_some() { " battery" } else { "" })); }
         }
-        if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); w::title(&format!("Tinydroid{}, {} MB RAM{}", if w::playing() { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); }
+        if now >= next {
+            next = now + std::time::Duration::from_secs(1);
+            if let Some((sha, url)) = upd_found.lock().unwrap().take() {
+                tinydroid_core::fw::sysui::toast(&mut m.vm, &format!("Update available ({sha}) — click Settings to install"), 6000);
+                w::update_ready(Some(sha.clone()));
+                upd_pending = Some((sha, url));
+            }
+            if let Some(t) = upd_msg.lock().unwrap().take() { tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 4500); }
+            let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); w::title(&format!("Tinydroid{}, {} MB RAM{}", if w::playing() { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) }));
+        }
         // messages wake this loop up, sockets do not: look often while somebody is connected
         let d = adb.as_mut().map_or(d, |a| { let t = a.pump(&mut m); if a.busy() { d.min(t).min(15_000_000) } else { d } });
         let d = talk.as_mut().map_or(d, |t| d.min(t.pump(&mut m)));

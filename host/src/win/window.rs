@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), Link(String), Net, Fps(u32), Turn, Meter, Full(bool), Game(&'static str), Keymap, Mute, Shot, Close }
+pub enum Ask { Install(String), Say(String), Link(String), Net, Fps(u32), Turn, Meter, Full(bool), Game(&'static str), Keymap, Mute, Shot, Update, Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, side: i32, client: (i32, i32), at: Rect,
     input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
     whole: bool, need: Option<Instant>, came: Option<Instant>, alone: Option<Instant>, parts: carry::Parts, again: Rect,
     when: i64, about: bool,
-    net: bool, muted: bool, collapsed: bool, anim: bool, side_anim: f32, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
+    net: bool, muted: bool, collapsed: bool, anim: bool, side_anim: f32, update_sha: Option<String>, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
     turn: Option<*mut dyn FnMut() -> u64>, helper: H, first: Option<Instant>, drawn: bool, next: H,
     place: Rect,
     big: bool, wish: bool, up: bool, back: Rect,
@@ -28,7 +28,7 @@ struct State {
 static mut S: State = State {
     wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 30, side: 36, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
-    net: true, muted: false, collapsed: false, anim: true, side_anim: 1.0, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
+    net: true, muted: false, collapsed: false, anim: true, side_anim: 1.0, update_sha: None, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
     big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
@@ -319,10 +319,10 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
     if parts.all().contains(&IRect::new(0, 0, w, h)) { t.whole = true; }
     if t.shown && (t.whole || fits()) { carry::go(job(Some(parts)), t.when); }
 }
-const BOTTOM: i32 = 3;
+const BOTTOM: i32 = 2;
 const SIDE_BTNS: i32 = 9;
 const RATES: [u32; 5] = [0, 30, 60, 90, 120];
-pub fn middle(i: i32) -> i32 { match i { 0 => 33, 1 => 50, _ => 67 } }
+pub fn middle(i: i32) -> i32 { match i { 0 => 40, _ => 60 } }
 fn btn_rect_for(client: (i32, i32), bar: i32, side: i32, collapsed: bool, big: bool, up: bool, i: i32) -> Rect {
     let bt = client.1 - if big && !up { 0 } else { bar };
     let sw = side_w_for(side, if collapsed { 0.0 } else { 1.0 }, big, up);
@@ -356,16 +356,15 @@ fn tip_text(i: i32, t: &State) -> String {
     match i {
         0 => tr!("Back").into(),
         1 => tr!("Home").into(),
-        2 => "Recents".into(),
-        3 => if t.collapsed { "Show tools" } else { "Hide tools" }.into(),
-        4 => tr!("Open APK").into(),
-        5 => "Keymap (Ctrl+Shift+F9)".into(),
-        6 => tr!("Rotate screen").into(),
-        7 => if t.muted { "Unmute" } else { "Mute" }.into(),
-        8 => "Screenshot".into(),
-        9 => if t.net { tr!("Network on") } else { tr!("Network off") }.into(),
-        10 => if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) },
-        11 => if t.big { tr!("Window") } else { tr!("Full screen") }.into(),
+        2 => if t.collapsed { "Show tools" } else { "Hide tools" }.into(),
+        3 => tr!("Open APK").into(),
+        4 => "Keymap (Ctrl+Shift+F9)".into(),
+        5 => tr!("Rotate screen").into(),
+        6 => if t.muted { "Unmute" } else { "Mute" }.into(),
+        7 => "Screenshot".into(),
+        8 => if t.net { tr!("Network on") } else { tr!("Network off") }.into(),
+        9 => if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) },
+        10 => if t.big { tr!("Window") } else { tr!("Full screen") }.into(),
         _ => String::new(),
     }
 }
@@ -374,11 +373,11 @@ unsafe fn draw_icon(dc: H, id: i32, r: Rect, col: u32, bg: u32, t: &State) {
     let cy = (r.t + r.b) / 2;
     let sz = ((r.r - r.l).min(r.b - r.t) * 56 / 100).clamp(14, 24);
     let idx = match id {
-        3 if t.collapsed => 12,
-        7 if t.muted => 13,
-        9 if !t.net => 14,
-        11 if t.big => 15,
-        0..=11 => id as usize,
+        2 if t.collapsed => 11,
+        6 if t.muted => 12,
+        8 if !t.net => 13,
+        10 if t.big => 14,
+        0..=10 => id as usize,
         _ => return,
     };
     super::svg::draw(dc, idx, cx, cy, sz, col, bg);
@@ -415,7 +414,7 @@ unsafe fn draw_bar(dc: H) {
             SelectObject(dc, old_b);
             SelectObject(dc, old_p);
         }
-        let col = if (i == 9 && !t.net) || (i == 7 && t.muted) { DIM } else { LIGHT };
+        let col = if (i == 8 && !t.net) || (i == 6 && t.muted) { DIM } else { LIGHT };
         draw_icon(dc, i, r, col, bg, t);
     }
     if bt < t.client.1 && t.hover >= 0 {
@@ -452,14 +451,17 @@ unsafe fn choose() {
     for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
     more(0x800, 0, "");
     more(if t.anim { 8 } else { 0 }, 15, "UI animations");
+    let upd_lbl = match &t.update_sha { Some(s) => format!("Install update ({s})"), None => "Check for updates".into() };
+    more(0, 16, &upd_lbl);
     for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11"), (13, "Volume Up", ""), (14, "Volume Down", "")] { let lbl = if key.is_empty() { x.to_string() } else { format!("{x}\t{key}") }; more(0, id, &lbl); }
-    let r = btn_rect(10);
+    let r = btn_rect(9);
     let mut p = Point { x: r.l - 4, y: r.t.max(8) };
     ClientToScreen(t.wnd, &mut p);
     let i = TrackPopupMenu(m, 0x10a, p.x, p.y, 0, t.wnd, 0);
     DestroyMenu(m);
-    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 13 => key(24), 14 => key(25), 15 => { t.anim = !t.anim; t.side_anim = if t.collapsed { 0.0 } else { 1.0 }; layout(); InvalidateRect(t.wnd, std::ptr::null(), 0); } 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
+    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 13 => key(24), 14 => key(25), 15 => { t.anim = !t.anim; t.side_anim = if t.collapsed { 0.0 } else { 1.0 }; layout(); InvalidateRect(t.wnd, std::ptr::null(), 0); } 16 => t.asks.push(Ask::Update), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
 }
+pub fn update_ready(sha: Option<String>) { s().update_sha = sha; }
 pub fn muted(on: bool) { let t = s(); if t.muted != on { t.muted = on; if t.shown { bar_changed(); } } }
 /// Which of the three was chosen for games: 0 as the app is, 1 always, 2 never
 pub fn chosen(n: u8) { s().how = n; }
@@ -617,20 +619,19 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
                 match i {
                     0 => key(4),
                     1 => key(3),
-                    2 => key(187),
-                    3 => {
+                    2 => {
                         t.collapsed = !t.collapsed;
                         if t.anim { SetTimer(w, ANIM_TIMER, 16, 0); }
                         else { t.side_anim = if t.collapsed { 0.0 } else { 1.0 }; layout(); InvalidateRect(w, std::ptr::null(), 0); }
                     }
-                    4 => pick(None),
-                    5 => t.asks.push(Ask::Keymap),
-                    6 => t.asks.push(Ask::Turn),
-                    7 => t.asks.push(Ask::Mute),
-                    8 => t.asks.push(Ask::Shot),
-                    9 => t.asks.push(Ask::Net),
-                    10 => choose(),
-                    11 => toggle(),
+                    3 => pick(None),
+                    4 => t.asks.push(Ask::Keymap),
+                    5 => t.asks.push(Ask::Turn),
+                    6 => t.asks.push(Ask::Mute),
+                    7 => t.asks.push(Ask::Shot),
+                    8 => t.asks.push(Ask::Net),
+                    9 => choose(),
+                    10 => toggle(),
                     _ => {}
                 }
             }
